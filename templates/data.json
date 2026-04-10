@@ -1,0 +1,73 @@
+{
+  "lastUpdated": "",
+  "rooms": [
+    {
+      "id": "living-room",
+      "name": "Living Room",
+      "priority": 50,
+      "reference": "original/living-room.jpg",
+      "notes": "",
+      "currentState": {
+        "summary": "",
+        "fixed": [],
+        "furniture": [],
+        "temporary": [],
+        "lighting": "",
+        "view": ""
+      },
+      "openQuestions": [],
+      "generations": []
+    },
+    {
+      "id": "bedroom",
+      "name": "Bedroom",
+      "priority": 30,
+      "reference": "original/bedroom.jpg",
+      "notes": "",
+      "currentState": {
+        "summary": "",
+        "fixed": [],
+        "furniture": [],
+        "temporary": [],
+        "lighting": "",
+        "view": ""
+      },
+      "openQuestions": [],
+      "generations": []
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "priority": 10,
+      "reference": "original/kitchen.jpg",
+      "notes": "",
+      "currentState": {
+        "summary": "",
+        "fixed": [],
+        "furniture": [],
+        "temporary": [],
+        "lighting": "",
+        "view": ""
+      },
+      "openQuestions": [],
+      "generations": []
+    },
+    {
+      "id": "bathroom",
+      "name": "Bathroom",
+      "priority": 10,
+      "reference": "original/bathroom.jpg",
+      "notes": "",
+      "currentState": {
+        "summary": "",
+        "fixed": [],
+        "furniture": [],
+        "temporary": [],
+        "lighting": "",
+        "view": ""
+      },
+      "openQuestions": [],
+      "generations": []
+    }
+  ]
+}
