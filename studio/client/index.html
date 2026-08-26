@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Design Studio</title>
+    <link rel="stylesheet" href="/app/style.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>◱</text></svg>"
+    />
+  </head>
+  <body>
+    <div id="root">
+      <!-- Replaced on first paint. Plain text so a failed module load still says something. -->
+      <p class="boot">Loading the studio…</p>
+    </div>
+    <!--
+      The vendored preact modules import each other by bare name ("preact"), which
+      a browser cannot resolve on its own. An import map is how you run real npm
+      ES modules with no bundler — it is the piece that keeps this build-step-free.
+    -->
+    <script type="importmap">
+      {
+        "imports": {
+          "preact": "/vendor/preact.js",
+          "preact/hooks": "/vendor/hooks.js",
+          "htm": "/vendor/htm.js"
+        }
+      }
+    </script>
+    <script type="module" src="/app/app.js"></script>
+    <noscript>
+      <p class="boot">Studio needs JavaScript. The underlying data is in <code>data.json</code>.</p>
+    </noscript>
+  </body>
+</html>
