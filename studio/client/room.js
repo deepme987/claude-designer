@@ -40,6 +40,7 @@ export function RoomView({ room, reactions, freshIds, onOpen, onVerdict, onNote 
 
   const favorites = room.generations.filter((g) => reactions[g.id]?.verdict === "favorite").length;
   const referenceUrl = fileUrl(room.reference);
+  const openQuestions = room.openQuestions ?? [];
 
   return html`
     <section>
@@ -57,9 +58,9 @@ export function RoomView({ room, reactions, freshIds, onOpen, onVerdict, onNote 
           <h1 class="room-title">${room.name}</h1>
           ${room.notes && html`<p class="room-notes">${room.notes}</p>`}
           <${CurrentState} state=${room.currentState} />
-          ${(room.openQuestions?.length ?? 0) > 0 &&
+          ${openQuestions.length > 0 &&
           html`<ul class="open-questions">
-            ${room.openQuestions.map((q) => html`<li key=${q}>${q}</li>`)}
+            ${openQuestions.map((q) => html`<li key=${q}>${q}</li>`)}
           </ul>`}
         </div>
       </div>
@@ -139,7 +140,7 @@ function CurrentState({ state }) {
           (b) => html`<div class="state-col" data-kind=${b.kind} key=${b.kind}>
             <h4>${b.label}</h4>
             <ul>
-              ${b.items.map((item) => html`<li key=${item}>${item}</li>`)}
+              ${b.items.map((/** @type {string} */ item) => html`<li key=${item}>${item}</li>`)}
             </ul>
           </div>`,
         )}

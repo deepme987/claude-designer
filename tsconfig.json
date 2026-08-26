@@ -3,7 +3,10 @@
     "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2023"],
+    // DOM alongside ES2023 because the studio client is browser code checked by
+    // the same pass as the server. One program, so a type shared across the
+    // wire (studio/client/types.js) is checked on both sides of it.
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
@@ -11,5 +14,9 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.js"]
+  // Everything. This used to be `src/**` only, which meant the entire studio
+  // server, its client and every test file were outside the program — the
+  // typecheck passed because it was not looking.
+  "include": ["src/**/*.js", "studio/**/*.js", "studio/**/*.d.ts", "*.js"],
+  "exclude": ["node_modules", "studio/e2e/fixture"]
 }

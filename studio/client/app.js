@@ -14,7 +14,10 @@ import { RoomView } from "./room.js";
 import { Lightbox } from "./lightbox.js";
 import { count } from "./util.js";
 
-/** The five states worth distinguishing, in the words a person would use. */
+/**
+ * The states worth distinguishing, in the words a person would use.
+ * @type {Record<string, string>}
+ */
 const STATUS_TEXT = {
   loading: "connecting",
   live: "live",

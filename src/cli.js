@@ -16,15 +16,18 @@
  */
 
 import { parseArgs } from "node:util";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "./config.js";
 import { createClient } from "./client.js";
 import { Store, prefixFor } from "./store.js";
 import { backfillMedia } from "./backfill.js";
+import { FULL_TREATMENT_REQUIRES, PORTFOLIO_FILENAME, scaffoldPortfolio } from "../studio/lib/portfolio.js";
+import { loadProjectData } from "../studio/lib/project.js";
+import { ReactionStore } from "../studio/lib/reactions.js";
 import {
   assertConcurrency,
   describeError,
@@ -45,6 +48,7 @@ Commands
   audio           Generate an ambient soundscape
   feedback        Record the client's reaction on a generation
   backfill-media  Register media already on disk that data.json never recorded
+  portfolio init  Scaffold portfolio.json for the client-facing page
   status          Show rooms, generation counts, and media
 
 Common options
@@ -90,6 +94,17 @@ backfill-media
   designer backfill-media --dry-run    # print the plan, change nothing
 
   --dry-run           Show what would be registered and stop.
+
+portfolio init
+  Writes portfolio.json from what the project already knows: the walk order,
+  every room id, a guessed final per room, and a filmstrip seeded from what you
+  favourited in studio. Prose fields are left empty rather than filled with
+  placeholder text, so what is missing shows up in the page's gaps panel instead
+  of shipping to a client.
+
+  Refuses to overwrite an existing portfolio.json.
+
+  --force             Overwrite it anyway, discarding the prose in it.
 `.trim();
 
 /** @param {string|undefined} value @param {string} flag @returns {string} */
@@ -441,6 +456,76 @@ async function cmdBackfillMedia(argv) {
   });
 }
 
+/**
+ * `designer portfolio init` — write a portfolio.json from what the project
+ * already knows.
+ *
+ * Reads only: data.json through studio's loader (which never writes it) and the
+ * reactions sidecar. Nothing is generated, so this needs no credentials.
+ *
+ * @param {string[]} argv
+ */
+async function cmdPortfolio(argv) {
+  const [subcommand, ...rest] = argv;
+  if (subcommand !== "init") {
+    throw new Error(
+      subcommand
+        ? `Unknown portfolio subcommand "${subcommand}". The only one is "init".`
+        : 'portfolio needs a subcommand: "designer portfolio init".',
+    );
+  }
+
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      project: { type: "string" },
+      "api-key": { type: "string" },
+      force: { type: "boolean", default: false },
+    },
+  });
+
+  const config = localConfig(values);
+  const project = await loadProjectData(config.dataPath);
+  const reactions = await ReactionStore.open(config.root);
+  const scaffold = scaffoldPortfolio({ rooms: project.rooms }, reactions.all());
+
+  const target = join(config.root, PORTFOLIO_FILENAME);
+  const body = `${JSON.stringify(scaffold, null, 2)}\n`;
+  try {
+    // "wx" instead of stat-then-write: the refusal is the filesystem's, so there
+    // is no window between the check and the write in which prose could appear
+    // and get flattened.
+    await writeFile(target, body, { flag: values.force ? "w" : "wx" });
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== "EEXIST") throw err;
+    throw new Error(`${target} already exists. Pass --force to overwrite it (this discards the prose in it).`);
+  }
+
+  const finals = Object.entries(scaffold.rooms).filter(([, room]) => room.final);
+  const withoutFinal = Object.keys(scaffold.rooms).filter((id) => !scaffold.rooms[id].final);
+
+  console.log(`Wrote ${target}\n`);
+  console.log("Filled in");
+  console.log(`  walk       ${scaffold.walk.length} rooms, in data.json order — reorder to the route someone walks`);
+  console.log(`  rooms      ${Object.keys(scaffold.rooms).length} entries`);
+  console.log(`  final      ${finals.length} guessed from favourites and -final ids`);
+  for (const [id, room] of finals) console.log(`               ${id} → ${room.final}`);
+  console.log(`  filmstrip  ${scaffold.filmstrip.length} favourited from studio`);
+
+  console.log("\nStill needs prose");
+  console.log("  title, eyebrow, subtitle, hero.poster");
+  console.log("  sections.{concept,canvas,exploration}.body and sections.journey.tagline");
+  console.log(`  rooms.*.narrative (${Object.keys(scaffold.rooms).length} to write)`);
+  // Say this plainly: an empty palette is what makes a room "brief", so a
+  // freshly scaffolded portfolio renders every room in the short form.
+  console.log(`  rooms.*.palette and .theme — a room needs ${FULL_TREATMENT_REQUIRES} to get the full treatment,`);
+  console.log("    so until you add palettes every room renders in the brief form");
+  if (withoutFinal.length > 0) {
+    console.log(`  rooms.*.final for ${withoutFinal.join(", ")} — nothing favourited, so nothing to guess from`);
+  }
+  console.log("\nThen: designer studio, and open /portfolio.");
+}
+
 /** @param {string[]} argv */
 async function cmdStatus(argv) {
   const { values } = parseArgs({
@@ -491,6 +576,8 @@ async function main() {
       return cmdFeedback(argv);
     case "backfill-media":
       return cmdBackfillMedia(argv);
+    case "portfolio":
+      return cmdPortfolio(argv);
     case "status":
       return cmdStatus(argv);
     default:

@@ -9,4 +9,6 @@
 import { h } from "preact";
 import htm from "htm";
 
-export const html = htm.bind(h);
+// htm ships types that describe the tag function but not Function.prototype,
+// so `bind` is invisible to the checker. The call is correct; the type is thin.
+export const html = /** @type {any} */ (htm).bind(h);

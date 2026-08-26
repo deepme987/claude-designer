@@ -7,9 +7,11 @@
  *
  * Routes
  *   GET  /                     the app shell
+ *   GET  /portfolio            the client-facing page shell
  *   GET  /app/*                client modules
  *   GET  /vendor/*             preact + htm, straight from node_modules
  *   GET  /api/project          data.json + media manifest + reactions
+ *   GET  /api/portfolio        the same inputs, composed into the portfolio model
  *   PUT  /api/reactions/:id    record a verdict/note (the sidecar, ours to write)
  *   GET  /files/*              project assets: photos, renders, video, audio
  */
@@ -22,6 +24,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ProjectError, generationInFlight, loadProjectData, resolveInProject, scanMedia } from "./project.js";
+import { buildPortfolio } from "./portfolio.js";
 import { ReactionStore } from "./reactions.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -87,11 +90,15 @@ export function createStudioServer({ projectDir, dataPath }) {
       return sendJson(res, 405, { error: "method not allowed" });
     }
     if (path === "/api/project") return getProject(req, res);
+    if (path === "/api/portfolio") return getPortfolio(res);
     if (path.startsWith("/files/")) return sendProjectFile(req, res, path.slice("/files/".length));
     if (VENDOR[/** @type {keyof typeof VENDOR} */ (path)]) {
       return sendFile(req, res, join(PKG_ROOT, "node_modules", VENDOR[/** @type {keyof typeof VENDOR} */ (path)]));
     }
     if (path === "/" || path === "/index.html") return sendFile(req, res, join(STUDIO_DIR, "client", "index.html"));
+    if (path === "/portfolio" || path === "/portfolio.html") {
+      return sendFile(req, res, join(STUDIO_DIR, "client", "portfolio.html"));
+    }
     if (path.startsWith("/app/")) {
       const target = resolveInProject(join(STUDIO_DIR, "client"), path.slice("/app/".length));
       if (!target) return sendJson(res, 404, { error: "not found" });
@@ -112,13 +119,14 @@ export function createStudioServer({ projectDir, dataPath }) {
       const project = await loadProjectData(dataPath);
       const media = await scanMedia(projectDir, project.raw);
       const reactions = await ReactionStore.open(projectDir);
+      const reactionSnapshot = await reactions.snapshot();
       payload = {
         ok: true,
         lastUpdated: project.lastUpdated,
         rooms: project.rooms,
         designDecisions: project.designDecisions,
         media,
-        reactions: reactions.all(),
+        reactions: reactionSnapshot,
         inFlight: generationInFlight(project.rooms),
       };
       lastGood = payload;
@@ -144,6 +152,41 @@ export function createStudioServer({ projectDir, dataPath }) {
       "Cache-Control": "no-cache",
     });
     res.end(req.method === "HEAD" ? undefined : body);
+  }
+
+  /**
+   * The portfolio model: the same three inputs `getProject` reads, composed by
+   * `buildPortfolio` into what the client-facing page renders.
+   *
+   * Not polled and not ETagged — the portfolio is a document you show someone,
+   * fetched once per load, so the cheap-poll machinery on `/api/project` would
+   * be cost with no payer. A missing portfolio.json is not an error here:
+   * `buildPortfolio` answers `configured: false` and the page explains itself.
+   */
+  async function getPortfolio(/** @type {import("node:http").ServerResponse} */ res) {
+    try {
+      const project = await loadProjectData(dataPath);
+      const media = await scanMedia(projectDir, project.raw);
+      const reactions = await ReactionStore.open(projectDir);
+      // `snapshot()`, not `all()`: the store is cached per file for the life of
+      // the process, so the in-memory view is whatever the last reader left. The
+      // filmstrip falls back to favourites and captions come from review notes,
+      // so a stale read here shows yesterday's picks on the finished document.
+      const reactionSnapshot = await reactions.snapshot();
+      const portfolio = await buildPortfolio(
+        projectDir,
+        { rooms: project.rooms, designDecisions: project.designDecisions },
+        media,
+        reactionSnapshot,
+      );
+      return sendJson(res, 200, portfolio);
+    } catch (err) {
+      if (!(err instanceof ProjectError)) throw err;
+      // Unlike /api/project there is no last-good copy to fall back to: this is
+      // a one-shot fetch, so say plainly that the project cannot be read rather
+      // than serving a portfolio with rooms silently missing from it.
+      return sendJson(res, 503, { error: err.message, hint: err.hint });
+    }
   }
 
   /**

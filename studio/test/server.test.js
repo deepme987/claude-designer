@@ -11,7 +11,8 @@ import { createStudioServer, parseRange } from "../lib/server.js";
 /** @type {string} */ let base;
 
 /** @param {string} path @param {RequestInit} [init] */
-const call = (path, init) => fetch(new URL(path, base), init);
+/** @param {string} path @param {RequestInit} [init] */
+const call = (path, init) => fetch(new URL(path, base).toString(), init);
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "studio-server-"));
@@ -37,7 +38,7 @@ beforeEach(async () => {
   await writeFile(join(dir, "generated/lr-001.png"), "PNGDATA-0123456789");
 
   server = createStudioServer({ projectDir: dir, dataPath: join(dir, "data.json") });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
   const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
   base = `http://127.0.0.1:${addr.port}`;
 });

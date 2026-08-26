@@ -1,0 +1,878 @@
+/*
+ * The portfolio page.
+ *
+ * Loaded AFTER style.css, which it depends on for three things: the colour and
+ * type tokens, the global `prefers-reduced-motion` block, and the `.compare*`
+ * rules the shared before/after slider needs. Everything here is prefixed `pf-`
+ * so it cannot collide with the studio classes in that file (`.card`, `.grid`,
+ * `.empty` and `.banner` all mean something else there).
+ *
+ * The type system, kept from the page this replaces because it is the reason it
+ * reads as a design document rather than a dashboard:
+ *
+ *   serif        everything the client reads — titles, narrative, quotes, themes
+ *   sans         everything that labels it — eyebrows, room numbers, ids, chips
+ *   never bold   display weight is 400; size and -0.02em tracking do the work
+ *   tracking     4px on the hero eyebrow, 3px on section labels, 2px on image
+ *                chips, 1px on the smallest. It shrinks as the element does.
+ */
+
+:root {
+  --pf-dark: #2a2622; /* warm near-black; #000 appears nowhere */
+  --pf-band: var(--bg); /* whatever the current section sits on, for edge fades */
+  --pf-tint: var(--ink-3); /* a room's theme colour, overridden inline */
+}
+
+/* style.css constrains `main` to a 1180px column for the studio. The portfolio
+   is full-bleed and manages its own width per section. */
+main.pf {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.pf img,
+.pf video {
+  display: block;
+}
+
+/* ---- scroll reveal ------------------------------------------------------- */
+
+/* One IntersectionObserver adds `.is-in`. Safe to start at opacity 0 because
+   preact renders the entire document — if the module never runs there is no
+   content to strand, unlike the page this replaces where the markup was static.
+
+   The global reduced-motion block in style.css already flattens the duration;
+   this also drops the offset, so reduced-motion gets no reveal at all rather
+   than an instant jump. Do not add a JS check — the CSS is the gate. */
+.pf-reveal {
+  opacity: 0;
+  transform: translateY(30px);
+  transition:
+    opacity 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94),
+    transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+.pf-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- section rhythm ------------------------------------------------------ */
+
+.pf-section {
+  padding: 100px 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.pf-section.is-wide {
+  padding: 100px 0;
+  max-width: none;
+}
+/* A 1200px column inside a full-bleed band. */
+.pf-inset {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-inline: 24px;
+}
+
+.pf-section.is-dark {
+  --pf-band: var(--pf-dark);
+  background: var(--pf-dark);
+  color: #f4f1ec;
+}
+
+.pf-eyebrow {
+  font-family: var(--sans);
+  font-size: 0.6875rem;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--ink-3);
+  margin: 0 0 12px;
+}
+.is-dark .pf-eyebrow {
+  color: rgba(244, 241, 236, 0.6);
+}
+
+.pf-title {
+  font-family: var(--serif);
+  font-size: clamp(28px, 5vw, 48px);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 0 0 16px;
+}
+
+/* Text never runs the full container width — 640px is the measure. */
+.pf-body {
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  color: var(--ink-2);
+  max-width: 640px;
+  margin: 0;
+}
+.is-dark .pf-body {
+  color: rgba(244, 241, 236, 0.75);
+}
+
+.pf-head {
+  margin-bottom: 48px;
+}
+.pf-head.is-centred {
+  text-align: center;
+}
+.pf-head.is-centred .pf-body {
+  margin-inline: auto;
+}
+
+/* A 60px hairline with real air on both sides, between rooms. */
+.pf-divider {
+  width: 60px;
+  height: 1px;
+  background: var(--line-strong);
+  border: 0;
+  margin: 100px auto;
+}
+
+@media (max-width: 768px) {
+  .pf-section,
+  .pf-section.is-wide {
+    padding: 60px 20px;
+  }
+  .pf-inset {
+    padding-inline: 20px;
+  }
+  .pf-section.is-wide {
+    padding-inline: 0;
+  }
+  .pf-divider {
+    margin: 60px auto;
+  }
+}
+
+/* ---- hero ---------------------------------------------------------------- */
+
+.pf-hero {
+  position: relative;
+  min-height: min(100svh, 780px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  background: var(--pf-dark);
+}
+.pf-hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.pf-hero-media img,
+.pf-hero-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Three stops, not two: the middle lifts to 0.35 so the image is still legible
+   behind centred text instead of being uniformly muddied. */
+.pf-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    rgba(42, 38, 34, 0.55) 0%,
+    rgba(42, 38, 34, 0.42) 40%,
+    rgba(42, 38, 34, 0.68) 100%
+  );
+}
+.pf-hero-content {
+  position: relative;
+  z-index: 2;
+  color: #fff;
+  max-width: 700px;
+  padding: 120px 24px;
+  /* The hero sits over whatever photo the project has. A bay window behind the
+     eyebrow washes it out at any scrim opacity that still lets the room read. */
+  text-shadow: 0 1px 20px rgba(26, 22, 18, 0.55);
+}
+.pf-hero .pf-eyebrow {
+  letter-spacing: 4px;
+  color: rgba(255, 255, 255, 0.82);
+  margin-bottom: 20px;
+}
+.pf-hero-title {
+  font-family: var(--serif);
+  font-size: clamp(36px, 7vw, 72px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin: 0 0 20px;
+}
+.pf-hero-subtitle {
+  font-size: clamp(16px, 2.5vw, 20px);
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.88);
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+/* ---- concept flow -------------------------------------------------------- */
+
+.pf-flow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 28px 0;
+  margin: 60px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pf-flow-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 120px;
+}
+.pf-flow-dot {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--pf-tint) 18%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pf-tint) 45%, transparent);
+}
+.pf-flow-name {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-align: center;
+  max-width: 110px;
+}
+.pf-flow-theme {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 0.6875rem;
+  color: var(--ink-3);
+  text-align: center;
+  max-width: 110px;
+}
+/* The connector reads as one room's colour becoming the next one's. */
+.pf-flow-line {
+  width: 40px;
+  height: 2px;
+  margin-top: 23px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, var(--pf-from, var(--line-strong)), var(--pf-to, var(--line-strong)));
+}
+
+@media (max-width: 900px) {
+  .pf-flow {
+    gap: 24px 18px;
+  }
+  .pf-flow-line {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .pf-flow-node {
+    min-width: 96px;
+  }
+  .pf-flow-dot {
+    width: 36px;
+    height: 36px;
+  }
+  .pf-flow-name {
+    font-size: 0.6875rem;
+  }
+  .pf-flow-name,
+  .pf-flow-theme {
+    max-width: 96px;
+  }
+}
+
+/* ---- image tiles + overlay chips ----------------------------------------- */
+
+.pf-tile {
+  position: relative;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  background: var(--surface-2);
+}
+.pf-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pf-tile-label {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 20px 12px 8px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.62));
+  color: #fff;
+  font-family: var(--sans);
+  font-size: 0.6875rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* A room in the walk with no photo still gets a tile. The whole point of this
+   rebuild is that a room is never silently absent — so the gap is drawn. */
+.pf-tile-missing {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--ink-3);
+  background:
+    repeating-linear-gradient(
+      45deg,
+      transparent 0 10px,
+      color-mix(in srgb, var(--line) 60%, transparent) 10px 11px
+    ),
+    var(--surface-2);
+}
+
+/* ---- canvas grid --------------------------------------------------------- */
+
+.pf-canvas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 48px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* The "before" photos are drained in CSS rather than in the asset, so the after
+   images carry the colour. Hover restores some of it. */
+.pf-canvas-grid .pf-tile img {
+  filter: saturate(0.32) brightness(0.86);
+  transition:
+    filter 0.5s,
+    transform 0.5s;
+}
+.pf-canvas-grid .pf-tile:hover img {
+  filter: saturate(0.62) brightness(0.96);
+  transform: scale(1.03);
+}
+
+@media (max-width: 768px) {
+  .pf-canvas-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ---- filmstrip ----------------------------------------------------------- */
+
+.pf-strip-wrap {
+  position: relative;
+  margin-top: 48px;
+}
+/* The fades take their colour from the band, so this works on light or dark. */
+.pf-strip-wrap::before,
+.pf-strip-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 60px;
+  z-index: 2;
+  pointer-events: none;
+}
+.pf-strip-wrap::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--pf-band), transparent);
+}
+.pf-strip-wrap::after {
+  right: 0;
+  background: linear-gradient(-90deg, var(--pf-band), transparent);
+}
+
+.pf-strip {
+  display: flex;
+  margin: 0;
+  list-style: none;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 20px 60px; /* matches the fade width, so the first tile starts clear */
+  scrollbar-width: none;
+}
+.pf-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.pf-strip-item {
+  flex: 0 0 280px;
+  scroll-snap-align: center;
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+}
+.pf-strip-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Monospace is reserved for identifiers. Nothing else on the page is mono. */
+.pf-strip-id {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+.pf-strip-quote {
+  position: absolute;
+  inset: auto 0 0 0;
+  margin: 0;
+  padding: 28px 14px 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
+  color: #fff;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.pf-strip-hint {
+  text-align: center;
+  margin: 16px 0 0;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  letter-spacing: 1px;
+  color: rgba(244, 241, 236, 0.55);
+}
+
+@media (max-width: 768px) {
+  .pf-strip-item {
+    flex: 0 0 240px;
+  }
+}
+
+/* ---- room sections ------------------------------------------------------- */
+
+.pf-room-number {
+  font-family: var(--sans);
+  font-size: 0.6875rem;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--pf-tint);
+  margin: 0 0 8px;
+}
+.pf-room-title {
+  font-family: var(--serif);
+  font-size: clamp(26px, 4.5vw, 42px);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 0 0 6px;
+}
+.pf-room-theme {
+  font-family: var(--serif);
+  font-style: italic;
+  color: var(--ink-3);
+  margin: 0 0 24px;
+}
+
+.pf-room-media {
+  margin: 36px 0;
+  max-width: 900px;
+}
+
+/* The before/after frame.
+   `.compare` in style.css is tuned for the lightbox, where the image should be
+   `contain`ed inside a fixed stage. Here the frame is fixed and the images fill
+   it: two photos of the same room are rarely the same aspect ratio, and under
+   `contain` they would sit at different scales — so the slider would compare
+   two things that do not line up. */
+.pf-ba {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  cursor: col-resize;
+}
+.pf-ba .compare,
+.pf-ba .compare-inner {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+}
+.pf-ba .compare img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+}
+
+.pf-still {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.pf-still img {
+  width: 100%;
+  height: auto;
+  max-height: 80svh;
+  object-fit: contain;
+}
+.pf-caption {
+  margin: 8px 0 0;
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  color: var(--ink-3);
+}
+
+.pf-video {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: var(--pf-dark);
+}
+.pf-video video {
+  width: 100%;
+  height: auto;
+  max-height: 80svh;
+}
+
+/* ---- palette ------------------------------------------------------------- */
+
+.pf-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 36px 0;
+  padding: 0;
+  list-style: none;
+}
+.pf-swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 64px;
+}
+/* The inset ring is load-bearing: a cream swatch would otherwise disappear
+   against the off-white page. */
+.pf-swatch-chip {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.12),
+    var(--shadow);
+}
+.pf-swatch-name {
+  font-family: var(--sans);
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+/* ---- pieces -------------------------------------------------------------- */
+
+.pf-pieces {
+  display: grid;
+  /* auto-fill, not auto-fit: two pieces should stay two cards wide rather than
+     stretching to fill the row. */
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pf-piece {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+}
+.pf-piece-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+  margin-bottom: 8px;
+}
+.pf-piece-name {
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+.pf-piece-detail {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  margin: 0;
+}
+
+/* ---- journey ------------------------------------------------------------- */
+
+.pf-journey {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 48px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pf-journey-card {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  aspect-ratio: 3 / 4; /* portrait here, against 4:3 everywhere else */
+  background: var(--surface-2);
+}
+.pf-journey-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pf-journey-label {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 24px 10px 10px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.68));
+  color: #fff;
+  text-align: center;
+}
+.pf-journey-room {
+  display: block;
+  font-family: var(--sans);
+  font-size: 0.625rem;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+.pf-journey-theme {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 0.8125rem;
+}
+
+/* The whole walk compressed into one bar — it reads as a legend for the strip
+   above it. Built from the real theme colours, so it cannot drift from them. */
+.pf-spectrum {
+  height: 6px;
+  border-radius: 3px;
+  margin: 32px 0 0;
+}
+.pf-tagline {
+  text-align: center;
+  margin: 32px auto 0;
+  max-width: 640px;
+  font-size: 1.25rem;
+  font-style: italic;
+  color: var(--ink-2);
+}
+
+/* ---- shopping ------------------------------------------------------------ */
+
+/* Native <details>: keyboard-operable and printable for free, and it cannot
+   clip. The accordion this replaces animated `max-height` to a hardcoded 600px
+   and silently cut off the longest list. */
+.pf-shop {
+  max-width: 800px;
+  margin: 48px auto 0;
+}
+.pf-shop-item {
+  border-bottom: 1px solid var(--line);
+  font-size: inherit;
+}
+.pf-shop-item > summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 0;
+  cursor: pointer;
+  list-style: none;
+  color: inherit;
+}
+.pf-shop-item > summary::-webkit-details-marker {
+  display: none;
+}
+.pf-shop-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pf-tint);
+  flex-shrink: 0;
+}
+.pf-shop-room {
+  flex: 1;
+  font-family: var(--serif);
+  font-size: 1.125rem;
+}
+.pf-shop-count {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.pf-shop-item > summary::after {
+  content: "▾";
+  color: var(--ink-3);
+  transition: transform 0.3s;
+}
+.pf-shop-item[open] > summary::after {
+  transform: rotate(180deg);
+}
+.pf-shop-list {
+  margin: 0;
+  padding: 0 0 24px 24px;
+  list-style: none;
+}
+.pf-shop-list li {
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  color: var(--ink-2);
+  padding: 4px 0;
+}
+.pf-shop-list li::before {
+  content: "•";
+  color: var(--ink-3);
+  margin-right: 8px;
+}
+.pf-ordered {
+  font-family: var(--sans);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 1px 6px;
+  border-radius: 8px;
+  margin-left: 6px;
+}
+
+/* ---- footer -------------------------------------------------------------- */
+
+.pf-footer {
+  text-align: center;
+  padding: 60px 24px 80px;
+  border-top: 1px solid var(--line);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+}
+
+/* ---- gaps panel ---------------------------------------------------------- */
+
+/* An authoring aid, not page content: it is rendered only on localhost and
+   never printed, so what the client sees is the page and nothing else. */
+.pf-gaps {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  padding: 0.75rem 0.9rem;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+.pf-gaps h2 {
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin: 0 0 0.4rem;
+}
+.pf-gaps ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.pf-gaps li {
+  padding: 0.1rem 0;
+}
+.pf-gaps-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-3);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0.2rem 0.35rem;
+}
+
+@media print {
+  .pf-gaps {
+    display: none;
+  }
+}
+
+/* ---- states -------------------------------------------------------------- */
+
+.pf-state {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 18vh 24px 6rem;
+}
+.pf-state h1 {
+  font-family: var(--serif);
+  font-size: clamp(28px, 5vw, 40px);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  margin: 0 0 1rem;
+}
+.pf-state p {
+  color: var(--ink-2);
+  max-width: 34rem;
+}
+.pf-state code {
+  background: var(--surface-2);
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+.pf-state pre {
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+  padding: 0.7rem 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  overflow-x: auto;
+}

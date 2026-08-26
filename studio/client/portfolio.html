@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Portfolio</title>
+    <!-- style.css first: portfolio.css builds on its tokens, its global
+         reduced-motion block, and its .compare rules. -->
+    <link rel="stylesheet" href="/app/style.css" />
+    <link rel="stylesheet" href="/app/portfolio.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>◱</text></svg>"
+    />
+  </head>
+  <body>
+    <div id="root">
+      <!-- Replaced on first paint. Plain text so a failed module load still says something. -->
+      <p class="boot">Loading the portfolio…</p>
+    </div>
+    <!-- Same import map as the studio shell: real npm ES modules, no bundler. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "preact": "/vendor/preact.js",
+          "preact/hooks": "/vendor/hooks.js",
+          "htm": "/vendor/htm.js"
+        }
+      }
+    </script>
+    <script type="module" src="/app/portfolio.js"></script>
+    <noscript>
+      <p class="boot">This page needs JavaScript. The underlying data is in <code>portfolio.json</code>.</p>
+    </noscript>
+  </body>
+</html>
