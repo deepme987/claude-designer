@@ -10,6 +10,7 @@ import { ReactionStore, REACTIONS_FILENAME, isVerdict } from "../lib/reactions.j
 let dir;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "studio-reactions-"));
+  ReactionStore._reset(); // stores are cached per path for the process
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -100,6 +101,31 @@ describe("ReactionStore", () => {
     await assert.rejects(() => ReactionStore.open(dir), /could not be read/);
   });
 
+  // Parsing successfully is not the same as being the right shape. Each of these
+  // is valid JSON, and each used to fall through to an empty document that the
+  // next write would commit over the top of.
+  test("refuses valid JSON of the wrong shape rather than resetting it", async () => {
+    for (const body of ["null", "[]", "42", '"hello"', '{"reactions": []}', '{"reactions": 5}']) {
+      ReactionStore._reset();
+      await writeFile(join(dir, REACTIONS_FILENAME), body);
+      await assert.rejects(() => ReactionStore.open(dir), /could not be read/, `accepted ${body}`);
+      // And the file is still exactly what it was.
+      assert.equal(await readFile(join(dir, REACTIONS_FILENAME), "utf-8"), body);
+    }
+  });
+
+  test("accepts a document with no reactions key at all", async () => {
+    await writeFile(join(dir, REACTIONS_FILENAME), JSON.stringify({ version: 1 }));
+    const store = await ReactionStore.open(dir);
+    assert.deepEqual(store.all(), {});
+  });
+
+  test("rejects a non-string note rather than storing [object Object]", async () => {
+    const store = await ReactionStore.open(dir);
+    await assert.rejects(() => store.set("lr-001", { note: /** @type {any} */ ({}) }), TypeError);
+    await assert.rejects(() => store.set("lr-001", { note: /** @type {any} */ (7) }), TypeError);
+  });
+
   test("leaves no temp files behind", async () => {
     const store = await ReactionStore.open(dir);
     await store.set("a", { verdict: "favorite" });
@@ -111,12 +137,46 @@ describe("ReactionStore", () => {
     );
   });
 
-  test("concurrent writes all land", async () => {
-    const store = await ReactionStore.open(dir);
+  // This is the shape the SERVER uses: a store obtained per request, writing
+  // concurrently. The previous version of this test shared one instance and so
+  // proved the opposite of what production does — it passed 25/25 while the real
+  // code path kept 1 of 10.
+  test("concurrent writes through separate open() calls all land", async () => {
     await Promise.all(
-      Array.from({ length: 25 }, (_, i) => store.set(`g-${i}`, { verdict: i % 2 ? "pass" : "favorite" })),
+      Array.from({ length: 10 }, async (_, i) => {
+        const store = await ReactionStore.open(dir);
+        return store.set(`g-${i}`, { verdict: i % 2 ? "pass" : "favorite" });
+      }),
     );
-    assert.equal(Object.keys((await read()).reactions).length, 25);
+    assert.equal(Object.keys((await read()).reactions).length, 10);
+  });
+
+  // The exact interaction that loses data: blurring a note field fires a note
+  // write, and the click that blurred it fires a verdict write in the same tick.
+  test("a note and a verdict written in the same tick both survive", async () => {
+    const [a, b] = await Promise.all([ReactionStore.open(dir), ReactionStore.open(dir)]);
+    await Promise.all([a.set("lr-001", { note: "too dark" }), b.set("lr-001", { verdict: "favorite" })]);
+
+    const saved = (await read()).reactions["lr-001"];
+    assert.equal(saved.note, "too dark");
+    assert.equal(saved.verdict, "favorite");
+  });
+
+  test("picks up a change another writer made between operations", async () => {
+    const store = await ReactionStore.open(dir);
+    await store.set("lr-001", { verdict: "favorite" });
+
+    // Simulate an edit from outside this store instance.
+    await writeFile(
+      join(dir, REACTIONS_FILENAME),
+      JSON.stringify({
+        version: 1,
+        reactions: { "lr-001": { verdict: "favorite", updatedAt: "x" }, "lr-002": { verdict: "pass", updatedAt: "x" } },
+      }),
+    );
+
+    await store.set("lr-003", { verdict: "favorite" });
+    assert.deepEqual(Object.keys((await read()).reactions).sort(), ["lr-001", "lr-002", "lr-003"]);
   });
 
   // The CLI's store chains with `.then(fn)` and no catch, so one transient

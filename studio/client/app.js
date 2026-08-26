@@ -8,7 +8,7 @@
 
 import { html } from "./html.js";
 import { render } from "preact";
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createProjectFeed, saveReaction } from "./state.js";
 import { RoomView } from "./room.js";
 import { Lightbox } from "./lightbox.js";
@@ -43,6 +43,8 @@ function App() {
   const [writeError, setWriteError] = useState(/** @type {string|null} */ (null));
 
   const feed = useMemo(() => createProjectFeed({ onChange: setFeedState }), []);
+  /** Latest confirmed reactions, readable from a callback without re-creating it. */
+  const reactionsRef = useRef(/** @type {Record<string, any>} */ ({}));
   useEffect(() => {
     feed.start();
     return () => feed.stop();
@@ -71,42 +73,76 @@ function App() {
     return merged;
   }, [project?.reactions, pending]);
 
+  reactionsRef.current = project?.reactions ?? {};
+
   const applyReaction = useCallback(
     async (/** @type {string} */ id, /** @type {any} */ patch) => {
-      const previous = reactions[id];
-      const optimistic = { ...previous, updatedAt: new Date().toISOString() };
-      if (patch.verdict !== undefined) {
-        if (patch.verdict === null) delete optimistic.verdict;
-        else optimistic.verdict = patch.verdict;
-      }
-      if (patch.note !== undefined) {
-        if (!patch.note) delete optimistic.note;
-        else optimistic.note = patch.note;
-      }
-      const settled = optimistic.verdict === undefined && optimistic.note === undefined ? null : optimistic;
-
-      setPending((p) => ({ ...p, [id]: settled }));
       setWriteError(null);
+
+      // Merge over whatever is already pending for this id, not over the
+      // render-time `reactions` snapshot. Two handlers can fire in one tick
+      // before any re-render — blurring a note field to click Favorite does
+      // exactly that — and merging over the snapshot made the second write
+      // discard the first, which the user saw as their sentence disappearing.
+      setPending((current) => {
+        const base = id in current ? (current[id] ?? {}) : (reactionsRef.current[id] ?? {});
+        const next = { ...base, updatedAt: new Date().toISOString() };
+        if (patch.verdict !== undefined) {
+          if (patch.verdict === null) delete next.verdict;
+          else next.verdict = patch.verdict;
+        }
+        if (patch.note !== undefined) {
+          if (!patch.note) delete next.note;
+          else next.note = patch.note;
+        }
+        const settled = next.verdict === undefined && next.note === undefined ? null : next;
+        return { ...current, [id]: settled };
+      });
+
       try {
         await saveReaction(id, patch);
         feed.refresh();
-        // Clear the local override once the server has it; the poll is truth.
-        setPending((p) => {
-          const next = { ...p };
-          delete next[id];
-          return next;
-        });
+        // The override is NOT cleared here. Clearing on the write's ack would
+        // briefly fall back to the last polled value and make the button spring
+        // back — and while data.json is unreadable the server replays its last
+        // good payload, whose reactions never contain the new value, so it would
+        // spring back and stay there. A separate effect drops the override once
+        // a poll actually carries it.
       } catch (err) {
-        setPending((p) => {
-          const next = { ...p };
+        setPending((current) => {
+          const next = { ...current };
           delete next[id];
           return next;
         });
         setWriteError(/** @type {Error} */ (err).message);
       }
     },
-    [reactions, feed],
+    [feed],
   );
+
+  // Retire an optimistic override once the server's own view agrees with it.
+  // Comparing values rather than trusting the write's ack is what makes this
+  // correct when the poll is serving a stale document.
+  useEffect(() => {
+    const confirmed = project?.reactions;
+    if (!confirmed) return;
+    setPending((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [id, local] of Object.entries(current)) {
+        const server = confirmed[id];
+        const agrees =
+          local === null
+            ? server === undefined
+            : !!server && server.verdict === local.verdict && (server.note ?? "") === (local.note ?? "");
+        if (agrees) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [project?.reactions]);
 
   const onVerdict = useCallback(
     (/** @type {string} */ id, /** @type {any} */ verdict) => applyReaction(id, { verdict }),
@@ -117,9 +153,22 @@ function App() {
     [applyReaction],
   );
 
-  // A room that disappears (renamed in data.json) must not strand the lightbox.
+  // Close the viewer whenever the room under it changes identity or shrinks past
+  // the open index. Leaving it open silently retargets the keyboard verdict keys
+  // at a different room's generation at the same ordinal — a misfiled reaction
+  // with no visible cause.
+  const openRoomId = useRef(/** @type {string|null} */ (null));
   useEffect(() => {
-    if (lightboxIndex !== null && !activeRoom) setLightboxIndex(null);
+    if (lightboxIndex === null) {
+      openRoomId.current = null;
+      return;
+    }
+    if (!activeRoom || lightboxIndex >= activeRoom.generations.length) {
+      setLightboxIndex(null);
+      return;
+    }
+    if (openRoomId.current === null) openRoomId.current = activeRoom.id;
+    else if (openRoomId.current !== activeRoom.id) setLightboxIndex(null);
   }, [lightboxIndex, activeRoom]);
 
   if (!project) {
@@ -155,7 +204,7 @@ function App() {
             role="tab"
             aria-selected=${room.id === activeRoom?.id}
             onClick=${() => {
-              window.location.hash = `#/${room.id}`;
+              window.location.hash = `#/${encodeURIComponent(room.id)}`;
               setRoomId(room.id);
             }}
           >
@@ -222,9 +271,19 @@ function countFavorites(room, reactions) {
   return room.generations.filter((g) => reactions[g.id]?.verdict === "favorite").length;
 }
 
+/**
+ * Room ids come from a file an LLM writes. A `%` is legal in a fragment and
+ * survives assignment, then throws URIError out of decodeURIComponent — which,
+ * in the state initializer, killed the first render and left a blank page.
+ */
 function readHash() {
   const match = /^#\/(.+)$/.exec(window.location.hash);
-  return match ? decodeURIComponent(match[1]) : null;
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
 }
 
 const root = document.getElementById("root");

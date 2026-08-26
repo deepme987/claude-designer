@@ -39,14 +39,15 @@ export function RoomView({ room, reactions, freshIds, onOpen, onVerdict, onNote 
   }, [room.generations, reactions, filter]);
 
   const favorites = room.generations.filter((g) => reactions[g.id]?.verdict === "favorite").length;
+  const referenceUrl = fileUrl(room.reference);
 
   return html`
     <section>
       <div class="room-head">
-        ${room.reference
+        ${referenceUrl
           ? html`<figure class="room-ref" style="margin:0">
               <button class="room-ref" onClick=${() => onOpen(-1)} aria-label=${`Open the reference photo of ${room.name} full size`}>
-                <img src=${fileUrl(room.reference)} alt=${`Reference photo of ${room.name}`} decoding="async" />
+                <img src=${referenceUrl} alt=${`Reference photo of ${room.name}`} decoding="async" />
               </button>
               <figcaption>Reference photo</figcaption>
             </figure>`
@@ -56,7 +57,7 @@ export function RoomView({ room, reactions, freshIds, onOpen, onVerdict, onNote 
           <h1 class="room-title">${room.name}</h1>
           ${room.notes && html`<p class="room-notes">${room.notes}</p>`}
           <${CurrentState} state=${room.currentState} />
-          ${room.openQuestions?.length &&
+          ${(room.openQuestions?.length ?? 0) > 0 &&
           html`<ul class="open-questions">
             ${room.openQuestions.map((q) => html`<li key=${q}>${q}</li>`)}
           </ul>`}

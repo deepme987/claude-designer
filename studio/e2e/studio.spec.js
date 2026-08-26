@@ -10,7 +10,10 @@ let studio;
 
 test.beforeAll(async () => {
   await buildFixture();
-  studio = await startStudio({ project: FIXTURE_DIR, port: 4322 });
+  // strictPort: without it a stale studio on 4322 would keep the port, this
+  // server would quietly bind 4323, and every test would drive the OTHER server
+  // — writing reactions into whatever project it is serving.
+  studio = await startStudio({ project: FIXTURE_DIR, port: 4322, strictPort: true });
 });
 
 test.afterAll(async () => {

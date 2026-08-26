@@ -42,13 +42,29 @@ export function createProjectFeed({ onChange }) {
   let status = "loading";
   /** @type {string|null} */
   let error = null;
+  /**
+   * Identifies the tick that owns the shared fields below. An aborted tick still
+   * runs its `finally`, and without this it would run AFTER its replacement had
+   * already claimed them — clearing `inFlight` while a request was live, dropping
+   * the replacement's abort handle, and scheduling an orphan timer.
+   */
+  let generation = 0;
 
   function emit() {
     onChange({ project, status, error, freshIds });
   }
 
+  /** @param {string} nextStatus @param {string|null} nextError */
+  function setStatus(nextStatus, nextError) {
+    if (status === nextStatus && error === nextError) return false;
+    status = nextStatus;
+    error = nextError;
+    return true;
+  }
+
   async function tick() {
     if (stopped || inFlight) return;
+    const mine = ++generation;
     inFlight = true;
     controller = new AbortController();
     try {
@@ -58,13 +74,18 @@ export function createProjectFeed({ onChange }) {
       });
 
       if (res.status === 304) {
-        // Nothing changed. Clear the flash so a card highlights once, not forever.
+        // Nothing changed. Two things still have to happen: clear the flash so a
+        // card highlights once rather than forever, and publish a recovery from
+        // an earlier failure. Emitting before the status was updated is why one
+        // dropped request used to pin the UI to "stale" until the data changed —
+        // on a finished project, permanently.
+        const changed = setStatus(project?.inFlight?.active ? "working" : "live", null);
         if (freshIds.size) {
           freshIds = new Set();
           emit();
+        } else if (changed) {
+          emit();
         }
-        status = "live";
-        error = null;
         return;
       }
       if (!res.ok) throw new Error(`server returned ${res.status}`);
@@ -79,29 +100,29 @@ export function createProjectFeed({ onChange }) {
       primed = true;
       project = next;
 
-      // `ok: false` means the live document is unreadable. That is "stale" only
-      // when there is a previous version still on screen; with nothing ever
-      // loaded it is a plain error, and calling it stale would imply otherwise.
-      status =
+      setStatus(
         next.ok === false
           ? (next.rooms?.length ?? 0) > 0
             ? "stale" // a previous version is still on screen
             : "unreadable" // the server is fine; the project is not
           : next.inFlight?.active
             ? "working"
-            : "live";
-      error = next.ok === false ? next.error ?? "data.json is unreadable" : null;
+            : "live",
+        next.ok === false ? (next.error ?? "data.json is unreadable") : null,
+      );
       emit();
     } catch (err) {
       if (/** @type {Error} */ (err).name === "AbortError") return;
       // A genuine transport failure — the server is gone, not the data.
-      status = project ? "stale" : "error";
-      error = /** @type {Error} */ (err).message;
+      setStatus(project ? "stale" : "error", /** @type {Error} */ (err).message);
       emit();
     } finally {
-      inFlight = false;
-      controller = null;
-      if (!stopped) timer = setTimeout(tick, POLL_MS);
+      // Only the current tick owns these. A superseded one must touch nothing.
+      if (mine === generation) {
+        inFlight = false;
+        controller = null;
+        if (!stopped) timer = setTimeout(tick, POLL_MS);
+      }
     }
   }
 
@@ -112,13 +133,21 @@ export function createProjectFeed({ onChange }) {
     },
     stop() {
       stopped = true;
+      generation++;
       clearTimeout(timer);
       controller?.abort();
+      controller = null;
     },
-    /** Force an immediate refresh (after a write, so the UI never lags a click). */
+    /**
+     * Force an immediate refresh (after a write, so the UI never lags a click).
+     * Bumping the generation first retires the in-flight tick, so its `finally`
+     * cannot reach in and undo the state this one is about to set.
+     */
     refresh() {
       clearTimeout(timer);
+      generation++;
       controller?.abort();
+      controller = null;
       inFlight = false;
       void tick();
     },

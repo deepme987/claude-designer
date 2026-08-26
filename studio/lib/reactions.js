@@ -16,6 +16,18 @@
  * Written with the same temp-then-rename dance the CLI uses, so a reader never
  * sees a torn file, plus the two things the CLI's writer gets wrong: every write
  * is fsynced before the rename, and a failed write does not poison the chain.
+ *
+ * Serialization is keyed by FILE PATH, not by instance. That distinction is the
+ * whole ballgame: an earlier version created a store per HTTP request, so its
+ * write chain was a fresh resolved promise every time and serialized nothing.
+ * Ten concurrent writes kept one. Because each write is a full read-modify-write
+ * of the whole document, the losers vanished silently and still answered 200.
+ * The trigger was completely ordinary — typing a note and then clicking Favorite
+ * blurs the field and fires both writes in the same tick.
+ *
+ * So: `open()` returns a per-path singleton, and the re-read happens INSIDE the
+ * serialized section, which is what makes a concurrent write merge rather than
+ * clobber.
  */
 
 import { open, readFile, rename, unlink } from "node:fs/promises";
@@ -36,6 +48,20 @@ export function isVerdict(value) {
   return typeof value === "string" && /** @type {readonly string[]} */ (VERDICTS).includes(value);
 }
 
+/**
+ * One store per file path, for the life of the process. Keyed by path rather
+ * than by directory so two projects cannot share a chain, and so two studios
+ * over the same directory at least share one within a process.
+ *
+ * Holds the in-flight PROMISE, not the resolved store. Caching the resolved
+ * value is its own race: ten concurrent opens all miss the cache before any of
+ * them finishes constructing, so all ten build their own instance and the
+ * per-path chain serializes nothing again.
+ *
+ * @type {Map<string, Promise<ReactionStore>>}
+ */
+const STORES = new Map();
+
 export class ReactionStore {
   /**
    * @param {string} filePath
@@ -46,46 +72,83 @@ export class ReactionStore {
     this.filePath = filePath;
     this.doc = doc;
     this.now = now;
-    /** Serializes this process's writes so two requests can't interleave. */
-    this.writeChain = /** @type {Promise<void>} */ (Promise.resolve());
+    /** Serializes read-modify-write for this file. See the module docstring. */
+    this.chain = /** @type {Promise<unknown>} */ (Promise.resolve());
   }
 
   /**
-   * Open the sidecar, creating an empty one in memory when it is absent. A
-   * malformed file is NOT silently reset — that would throw away a user's
-   * reactions on a stray character. It surfaces, and the caller decides.
+   * Get the store for a project. Returns the same instance for the same file for
+   * the life of the process — see the module docstring for why that matters.
    *
    * @param {string} projectDir
    * @param {{now?: () => string}} [opts]
    */
-  static async open(projectDir, opts = {}) {
+  static open(projectDir, opts = {}) {
     const filePath = join(projectDir, REACTIONS_FILENAME);
-    /** @type {ReactionsDoc} */
-    let doc = { version: SCHEMA_VERSION, reactions: {} };
+    let pending = STORES.get(filePath);
+    if (!pending) {
+      pending = (async () => {
+        const store = new ReactionStore(filePath, { version: SCHEMA_VERSION, reactions: {} }, opts.now);
+        await store.reload();
+        return store;
+      })();
+      STORES.set(filePath, pending);
+      // A failed open must not be cached, or one bad file poisons the process.
+      void pending.catch(() => STORES.delete(filePath));
+    }
+    return pending;
+  }
 
+  /** Test seam: forget every cached store. */
+  static _reset() {
+    STORES.clear();
+  }
+
+  /**
+   * Re-read the file into memory.
+   *
+   * A file that is unreadable OR that parses to the wrong shape is an error, not
+   * an empty document. Falling through to `{}` on a shape mismatch would mean
+   * the next write silently replaces a file that may hold every reaction the
+   * user recorded — `null`, `[]`, `42` and `{"reactions": []}` all used to take
+   * that path.
+   */
+  async reload() {
+    /** @type {string} */
+    let text;
     try {
-      const parsed = JSON.parse(await readFile(filePath, "utf-8"));
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const reactions = /** @type {any} */ (parsed).reactions;
-        doc = {
-          version: SCHEMA_VERSION,
-          reactions:
-            reactions && typeof reactions === "object" && !Array.isArray(reactions)
-              ? sanitizeAll(reactions)
-              : {},
-        };
-      }
+      text = await readFile(this.filePath, "utf-8");
     } catch (err) {
-      const code = /** @type {NodeJS.ErrnoException} */ (err).code;
-      if (code !== "ENOENT") {
-        throw new Error(
-          `${filePath} exists but could not be read: ${/** @type {Error} */ (err).message}. ` +
-            `Move it aside to start fresh — studio will not overwrite it.`,
-        );
+      if (/** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT") {
+        this.doc = { version: SCHEMA_VERSION, reactions: {} };
+        return;
       }
+      throw err;
     }
 
-    return new ReactionStore(filePath, doc, opts.now);
+    /** @type {unknown} */
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      throw this.unreadable(/** @type {Error} */ (err).message);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw this.unreadable("expected a JSON object");
+    }
+    const reactions = /** @type {any} */ (parsed).reactions;
+    if (reactions !== undefined && (!reactions || typeof reactions !== "object" || Array.isArray(reactions))) {
+      throw this.unreadable("`reactions` must be an object");
+    }
+    this.doc = { version: SCHEMA_VERSION, reactions: reactions ? sanitizeAll(reactions) : {} };
+  }
+
+  /** @param {string} detail */
+  unreadable(detail) {
+    return new Error(
+      `${this.filePath} exists but could not be read: ${detail}. ` +
+        `Move it aside to start fresh — studio will not overwrite it.`,
+    );
   }
 
   /** @param {string} generationId @returns {Reaction|undefined} */
@@ -93,9 +156,22 @@ export class ReactionStore {
     return this.doc.reactions[generationId];
   }
 
-  /** @returns {Record<string, Reaction>} */
+  /** The in-memory view. Use `snapshot()` when freshness matters. */
   all() {
     return this.doc.reactions;
+  }
+
+  /**
+   * Re-read and return the reactions, queued behind any pending write so a
+   * reader never observes the gap between a write's reload and its rename.
+   *
+   * @returns {Promise<Record<string, Reaction>>}
+   */
+  snapshot() {
+    return this.enqueue(async () => {
+      await this.reload();
+      return this.doc.reactions;
+    });
   }
 
   /**
@@ -113,14 +189,34 @@ export class ReactionStore {
     if (typeof generationId !== "string" || !generationId) {
       throw new TypeError("generationId must be a non-empty string");
     }
+    if (patch.note !== undefined && patch.note !== null && typeof patch.note !== "string") {
+      throw new TypeError("note must be a string or null");
+    }
+    if (patch.verdict !== undefined && patch.verdict !== null && !isVerdict(patch.verdict)) {
+      throw new TypeError(`verdict must be one of ${VERDICTS.join(", ")}, or null`);
+    }
+    // The read, the merge and the write are one critical section. Re-reading here
+    // rather than at open() is what lets two concurrent writes to different
+    // generations both survive.
+    return this.enqueue(async () => {
+      await this.reload();
+      return this.applyAndWrite(generationId, patch);
+    });
+  }
+
+  /**
+   * @param {string} generationId
+   * @param {{verdict?: "favorite"|"pass"|null, note?: string|null}} patch
+   * @returns {Promise<Reaction|null>}
+   */
+  async applyAndWrite(generationId, patch) {
     const current = this.doc.reactions[generationId];
     /** @type {Reaction} */
     const next = { ...current, updatedAt: this.now() };
 
     if (patch.verdict !== undefined) {
       if (patch.verdict === null) delete next.verdict;
-      else if (isVerdict(patch.verdict)) next.verdict = patch.verdict;
-      else throw new TypeError(`verdict must be one of ${VERDICTS.join(", ")}, or null`);
+      else next.verdict = patch.verdict;
     }
 
     if (patch.note !== undefined) {
@@ -131,13 +227,31 @@ export class ReactionStore {
 
     if (next.verdict === undefined && next.note === undefined) {
       delete this.doc.reactions[generationId];
-      await this.save();
+      await this.writeNow();
       return null;
     }
 
     this.doc.reactions[generationId] = next;
-    await this.save();
+    await this.writeNow();
     return next;
+  }
+
+  /**
+   * Run `task` after everything already queued for this file, whatever their
+   * outcome. Failures reach their own caller and never disable later work — the
+   * CLI's `chain.then(fn)` with no catch is exactly the bug this avoids.
+   *
+   * @template T
+   * @param {() => Promise<T>} task
+   * @returns {Promise<T>}
+   */
+  enqueue(task) {
+    const result = this.chain.then(task, task);
+    this.chain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   /**
@@ -154,6 +268,11 @@ export class ReactionStore {
    * forever, which is a real hazard for a long-lived server.
    */
   save() {
+    return this.enqueue(() => this.writeNow());
+  }
+
+  /** The write itself. Callers must already hold the queue. */
+  writeNow() {
     const run = async () => {
       const tmp = `${this.filePath}.${randomUUID()}.tmp`;
       const body = JSON.stringify({ version: SCHEMA_VERSION, reactions: this.doc.reactions }, null, 2) + "\n";
@@ -172,13 +291,7 @@ export class ReactionStore {
       }
     };
 
-    // Chain for ordering, but recover so a failed write never disables the next.
-    const result = this.writeChain.then(run, run);
-    this.writeChain = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    return run();
   }
 }
 

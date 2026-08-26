@@ -26,6 +26,7 @@ export function Card({ generation, reaction, isNew, onOpen, onVerdict, onNote })
   const failed = generation.status === "failed";
   const verdict = reaction?.verdict;
   const label = generation.title || generation.id;
+  const imageUrl = fileUrl(generation.image);
 
   return html`
     <article class=${`card${isNew ? " is-new" : ""}`} data-verdict=${verdict ?? ""} data-id=${generation.id}>
@@ -35,9 +36,16 @@ export function Card({ generation, reaction, isNew, onOpen, onVerdict, onNote })
           ? html`<div class="card-img"><div class="card-pending"><span>Failed</span>${
               generation.error && html`<small>${generation.error}</small>`
             }</div></div>`
-          : html`<button class="card-img" onClick=${onOpen} aria-label=${`Open ${label} full size`}>
-              <img src=${fileUrl(generation.image)} alt=${label} loading="lazy" decoding="async" />
-            </button>`}
+          : // A generation with no image is not necessarily pending: `status` is
+            // optional in real data, and a failed or interrupted row keeps the
+            // path of a file that was never downloaded. Rendering the <img>
+            // anyway gives it src="", which resolves to this page and paints a
+            // broken-image icon.
+            !imageUrl
+            ? html`<div class="card-img"><div class="card-pending"><span>No image</span></div></div>`
+            : html`<button class="card-img" onClick=${onOpen} aria-label=${`Open ${label} full size`}>
+                <img src=${imageUrl} alt=${label} loading="lazy" decoding="async" />
+              </button>`}
 
       <div class="card-body">
         <h3 class="card-title">${label}</h3>
@@ -77,7 +85,7 @@ export function Card({ generation, reaction, isNew, onOpen, onVerdict, onNote })
 
         ${generation.feedback && html`<p class="said">“${generation.feedback}”</p>`}
 
-        <${NoteField} value=${reaction?.note ?? ""} onCommit=${onNote} id=${generation.id} />
+        <${NoteField} value=${reaction?.note ?? ""} onCommit=${onNote} label=${label} />
       </div>
     </article>
   `;
@@ -86,16 +94,23 @@ export function Card({ generation, reaction, isNew, onOpen, onVerdict, onNote })
 /**
  * A note you can type against a generation.
  *
- * Committed on blur rather than per keystroke: every save is a full rewrite of
- * the sidecar, and a poll can arrive mid-sentence. Local state owns the text
- * while focused so an incoming poll cannot yank characters out from under you —
- * that class of bug is exactly what made the old page unusable.
+ * Local state owns the text while focused so an incoming poll cannot pull
+ * characters out from under you. The subtle half is the way out: committing on
+ * blur by comparing the draft against the CURRENT prop meant that if the value
+ * changed while you were focused — a second tab, or your own earlier write
+ * landing — the two differed by construction and blur committed over it. Tabbing
+ * through an empty field could therefore delete someone else's note.
  *
- * @param {{value: string, onCommit: (note: string) => void, id: string}} props
+ * So the comparison is against the value as it was WHEN FOCUS BEGAN. If you did
+ * not type, nothing is committed no matter what changed underneath.
+ *
+ * @param {{value: string, onCommit: (note: string) => void, label: string}} props
  */
-function NoteField({ value, onCommit, id }) {
+function NoteField({ value, onCommit, label }) {
   const [draft, setDraft] = useState(value);
   const focusedRef = useRef(false);
+  /** The value at the moment focus began — what "did the user change it?" means. */
+  const baselineRef = useRef(value);
 
   useEffect(() => {
     if (!focusedRef.current) setDraft(value);
@@ -103,23 +118,33 @@ function NoteField({ value, onCommit, id }) {
 
   return html`
     <label>
-      <span class="visually-hidden">Your note on ${id}</span>
+      <span class="visually-hidden">Your note on ${label}</span>
       <textarea
         class="note-input"
         rows="1"
+        maxlength="2000"
         placeholder="Add a note…"
         value=${draft}
-        onFocus=${() => (focusedRef.current = true)}
+        onFocus=${(/** @type {any} */ e) => {
+          focusedRef.current = true;
+          baselineRef.current = e.currentTarget.value;
+        }}
         onInput=${(/** @type {any} */ e) => setDraft(e.currentTarget.value)}
         onBlur=${(/** @type {any} */ e) => {
           focusedRef.current = false;
           const next = e.currentTarget.value.trim();
-          if (next !== (value ?? "").trim()) onCommit(next);
+          if (next === baselineRef.current.trim()) {
+            // Untouched. Re-sync to whatever the truth is now, in case a poll
+            // changed it while the field held focus.
+            setDraft(value);
+            return;
+          }
+          onCommit(next);
         }}
         onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
           if (e.key === "Escape") {
             e.stopPropagation(); // don't let Escape close a lightbox behind this
-            setDraft(value);
+            setDraft(baselineRef.current);
             /** @type {HTMLTextAreaElement} */ (e.currentTarget).blur();
           }
         }}

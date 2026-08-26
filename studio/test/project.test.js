@@ -180,13 +180,19 @@ describe("resolveInProject", () => {
     }
   });
 
-  test("refuses a symlink that points outside", async () => {
+  // This function is lexical only. Saying so in the test is the point: the name
+  // used to promise symlink containment it never implemented, which is exactly
+  // how the next caller trusts it for something it cannot do.
+  test("does NOT resolve symlinks — containment through a link is the caller's job", async () => {
     const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
     await writeFile(join(outside, "secret.txt"), "s");
     await symlink(outside, join(dir, "link"));
-    // The path resolves inside, so containment must be enforced on the real path
-    // by the caller; here we assert the lexical check does not itself pass "..".
+
+    // Lexically contained, so it passes here...
+    assert.notEqual(resolveInProject(dir, "link/secret.txt"), null);
+    // ...and `..` through the link is still refused, because that is lexical.
     assert.equal(resolveInProject(dir, "link/../../etc/passwd"), null);
+
     await rm(outside, { recursive: true, force: true });
   });
 });

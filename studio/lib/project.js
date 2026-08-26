@@ -194,13 +194,17 @@ function baseName(name) {
 // ---- paths -----------------------------------------------------------------
 
 /**
- * Resolve a project-relative path, refusing anything that escapes the project.
+ * Resolve a project-relative path, refusing anything that lexically escapes the
+ * project: `..`, absolute paths, and NUL bytes.
  *
- * Studio serves images and video straight off disk from paths that originate in
- * a JSON file an LLM writes, so this is the containment boundary for the whole
- * server. `..`, absolute paths and symlink escapes all resolve outside and are
- * rejected. Returns null rather than throwing so callers answer 404, which tells
- * a prober nothing about what does exist.
+ * This is a LEXICAL check only. `resolve()` does not follow symlinks, so a link
+ * inside the project pointing outside it resolves to a contained path and passes
+ * here. Any caller that serves the result must ALSO compare `realpath(target)`
+ * against `realpath(projectDir)` — `sendProjectFile` in server.js does, and that
+ * is what actually contains `/files/*`.
+ *
+ * Returns null rather than throwing so callers answer 404, which tells a prober
+ * nothing about what does exist.
  *
  * @param {string} projectDir
  * @param {string} relPath
