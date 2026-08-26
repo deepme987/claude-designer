@@ -94,65 +94,93 @@ Once all rooms are locked:
 
 ## Technical Reference
 
-### Image Generation — Nano Banana 2
+All generation goes through the `designer` CLI (`claude-designer/src/cli.js`), which
+wraps the [Comfy TypeScript SDK](https://github.com/Comfy-Org/comfy-typescript-sdk).
+**Do not hand-assemble workflow JSON and do not call the MCP generation tools**
+(`upload_file` / `submit_workflow` / `get_job_status` / `get_output`) — the CLI does
+that whole loop in one call, uploads each reference photo once, runs the batch in
+parallel, downloads at full resolution, and writes data.json for you.
 
-```json
-{
-  "1": {
-    "class_type": "LoadImage",
-    "inputs": { "image": "<UPLOADED_FILENAME>" }
-  },
-  "2": {
-    "class_type": "GeminiNanoBanana2",
-    "inputs": {
-      "prompt": "<DETAILED_DESIGN_PROMPT>",
-      "model": "Nano Banana 2 (Gemini 3.1 Flash Image)",
-      "seed": <VARY_THIS>,
-      "aspect_ratio": "auto",
-      "resolution": "2K",
-      "response_modalities": "IMAGE",
-      "thinking_level": "HIGH",
-      "images": ["1", 0]
-    }
-  },
-  "3": {
-    "class_type": "SaveImage",
-    "inputs": { "images": ["2", 0], "filename_prefix": "<ID>" }
-  }
-}
-```
+Setup, once per project:
 
-**Key settings:**
-- Always pass the reference photo via `images` input
-- `resolution: "2K"` for iteration, upscale finals later
-- `thinking_level: "HIGH"` for best quality
-- Vary `seed` for each generation
-- `aspect_ratio: "auto"` to match input photo
-
-### Video Generation — Kling 3.0
-
-**Ambient clips** (image-to-video): `KlingOmniProImageToVideoNode`
-- 1080p, 16:9, 5 seconds
-- Subtle movement prompts: "gentle camera push, soft light, leaves moving"
-
-**Transformation videos** (before→after): `KlingOmniProFirstLastFrameNode`
-- First frame = original photo, last frame = final design
-- 1080p, 10 seconds
-- "Room slowly transforms, furniture appearing"
-
-### Audio — ElevenLabs / Stable Audio
-
-`ElevenLabsTextToSoundEffects` for ambient soundscapes:
-- "Peaceful forest ambiance, birds, wind, creek" (15-30 sec)
-- Download via `/api/view` endpoint (MCP get_output doesn't support audio)
-
-### Video/Audio Download Note
-
-The MCP `get_output` tool only supports images. For video/audio:
 ```bash
-curl -L "https://api.comfy.org/api/view?filename=FILENAME&type=output" \
-  -H "Authorization: Bearer $API_KEY" -o output.mp4
+cd claude-designer && npm install          # one time
+echo 'COMFY_API_KEY=comfyui-...' > .env    # in the PROJECT dir, beside data.json
+alias designer='node /path/to/claude-designer/src/cli.js'
 ```
+
+### Generating designs
+
+Batch is the default — write a spec and submit the whole round at once:
+
+```bash
+cat > /tmp/round1.json <<'EOF'
+{"generations": [
+  {"title": "Japandi Warm", "reasoning": "Low-profile, wabi-sabi — tests whether they want calm over cozy.",
+   "prompt": "Redesign this living room ... [full prompt]"},
+  {"title": "Urban Greenhouse", "reasoning": "Wild card — pushes plant density well past what they asked for.",
+   "prompt": "Redesign this living room ... [full prompt]"}
+]}
+EOF
+designer generate --room living-room --spec /tmp/round1.json
+```
+
+Each entry takes `title`, `prompt`, and `reasoning`, plus optional `seed`,
+`resolution`, and `reference`. IDs (`lr-001`, `lr-002`, …) are allocated
+automatically — never pick them yourself.
+
+`--reference` (or a per-entry `reference`) points at a different source image than
+the room photo. Pass a previous generation's path to iterate on an output instead
+of restarting from the original room:
+
+```bash
+designer generate --room living-room --reference generated/lr-014.png \
+  --title "lr-014, warmer light" --prompt "..." --reasoning "..."
+```
+
+Other flags: `--resolution 1K|2K|4K` (default 2K — this is the true output size,
+no upscaling needed), `--concurrency` (default 8), `--project <dir>`.
+
+### Video and audio
+
+```bash
+designer video --kind transform --name living-transform --room living-room \
+  --from original/living.JPG --to generated/lr-final.png --duration 10 \
+  --prompt "Room slowly transforms, furniture appearing, warm light growing"
+
+designer video --kind ambient --name living-ambient --room living-room \
+  --to generated/lr-final.png --duration 5 \
+  --prompt "Gentle camera push, soft light shifting, leaves moving"
+
+designer audio --name forest --duration 20 \
+  --prompt "Peaceful forest ambiance, birds, wind, distant creek"
+```
+
+Videos land in `generated/video/<name>.mp4`, audio in `generated/audio/<name>.mp3`,
+both recorded under `media` in data.json. Video and audio download through the same
+path as images — the old `curl /api/view` workaround is gone.
+
+### Recording feedback
+
+```bash
+designer feedback --id lr-003 --text "Love the rug. Couch too bulky."
+```
+
+### Checking state
+
+```bash
+designer status    # per-room counts, next ID, media
+```
+
+### What the MCP server is still for
+
+Discovery only — the SDK has no catalog. Use `search_nodes` / `get_node` when you
+need a node the CLI doesn't wrap, `search_templates` for reference workflows, and
+`get_prompting_guide` for model-specific prompting. If you add a node to
+`src/graphs.js`, check `get_node` first: several commonly-cited nodes are
+deprecated (`GeminiNanoBanana2`, `SaveAudio`, `SaveAudioMP3`), and current nodes use
+dynamic combos where settings are dotted sub-fields (`model.resolution`, not
+`resolution`) — sending them flat fails with `required_input_missing`.
 
 ---
 
@@ -186,20 +214,34 @@ curl -L "https://api.comfy.org/api/view?filename=FILENAME&type=output" \
           "prompt": "Full prompt used",
           "reasoning": "Why this was generated, what it explores",
           "timestamp": "ISO timestamp",
-          "feedback": "User's reaction (recorded after review)"
+          "feedback": "User's reaction (recorded after review)",
+          "seed": 1687990985,
+          "jobId": "job_..."
         }
       ]
     }
-  ]
+  ],
+  "media": {
+    "video": [{ "name": "living-transform", "kind": "transform", "room": "living-room",
+                "file": "generated/video/living-transform.mp4", "prompt": "...",
+                "duration": 10, "timestamp": "..." }],
+    "audio": [{ "name": "forest", "kind": "audio", "file": "generated/audio/forest.mp3",
+                "prompt": "...", "duration": 20, "timestamp": "..." }]
+  }
 }
 ```
 
 **Rules:**
 - Never delete generations — they are version history
-- Always increment IDs: lr-001, lr-002, etc.
-- Set status to "generating" before submitting, "completed" when done
-- Always include prompt AND reasoning
+- Never hand-edit data.json for anything the CLI writes. `designer generate` and
+  `designer feedback` own that file; concurrent jobs write it atomically, and a
+  manual edit mid-batch will be lost
+- Never choose generation IDs yourself — `allocateIds` continues each room's
+  existing series and refuses to reuse one
+- Always include prompt AND reasoning in every spec entry
 - Record feedback verbatim from the user
+- Do hand-edit the descriptive fields (`notes`, `currentState`, `openQuestions`,
+  `priority`) — those are yours, and the CLI leaves them alone
 
 ---
 
@@ -283,5 +325,8 @@ If the user seems stuck or gives vague feedback, try:
 6. **Clarify "ambient lighting"** — neon vs warm fairy lights vs candles
 7. **Know budget early** — prevents awkward "actually I can't afford that" moments
 8. **Don't show ugly befores in the portfolio** unless the transformation is dramatic
-9. **Generate in parallel** — submit all workflows at once, poll with background agents
-10. **Update data.json immediately** — the browser auto-refreshes every 3 seconds
+9. **Generate a whole round in one call** — put every option in a `--spec` batch
+   rather than calling `designer generate` once per design; the batch runs in
+   parallel and a round of 10 takes about as long as its slowest single job
+10. **Let the CLI write data.json** — it saves as each job lands and the browser
+    auto-refreshes every 3 seconds, so options appear while the rest still run

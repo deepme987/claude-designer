@@ -15,9 +15,13 @@ Take photos of your space. Claude does the rest — asks the right questions, ge
 ## Requirements
 
 - [Claude Code](https://claude.ai/code) (CLI or desktop app)
-- [ComfyUI Cloud MCP server](https://github.com/comfyui-cloud/comfyui-mcp-server) configured
+- Node.js 22+ and a [Comfy Cloud](https://cloud.comfy.org) API key
 - Photos of your current space (phone photos work great)
 - Python 3 (for local preview server)
+
+Optional: the ComfyUI Cloud MCP server, for node/template discovery during a
+session. Generation itself does not need it — that runs through the `designer`
+CLI in this repo.
 
 ## Getting Started
 
@@ -27,7 +31,13 @@ Take photos of your space. Claude does the rest — asks the right questions, ge
 mkdir -p my-home/original
 cp -r claude-designer/CLAUDE.md my-home/
 cp -r claude-designer/templates/ my-home/templates/
-cp claude-designer/skill.md my-home/.claude/skills/portfolio.md  # if using skills
+cp -r claude-designer/.claude my-home/.claude   # the /portfolio skill
+
+# Install the generation CLI (once)
+cd claude-designer && npm install && cd ..
+
+# Your Comfy Cloud key, beside data.json
+echo 'COMFY_API_KEY=comfyui-...' > my-home/.env
 ```
 
 ### Step 2: Take Photos
@@ -116,9 +126,38 @@ You don't need to know what style you want. You don't need design vocabulary. Ju
 ## The Stack
 
 - **Claude Code** — orchestration, design reasoning, HTML/CSS/JS
-- **ComfyUI Cloud** — Nano Banana 2 (images), Kling 3.0 (video), ElevenLabs/Stable Audio (sound)
-- **Vanilla HTML/CSS/JS** — zero dependencies
+- **`designer` CLI** — generation, built on the [Comfy TypeScript SDK](https://github.com/Comfy-Org/comfy-typescript-sdk)
+- **Comfy Cloud** — Nano Banana 2 (images), Kling 3.0 (video), ElevenLabs (sound)
+- **Vanilla HTML/CSS/JS** — the review interface and portfolio have zero dependencies
 - **Vercel** — one-click deploy (optional, $0-20/mo)
+
+## The `designer` CLI
+
+Claude drives this during a session; you rarely type it yourself. It exists so that
+generating a design is one command instead of a hand-assembled workflow JSON and a
+poll loop.
+
+```bash
+designer generate --room living-room --spec round1.json   # a whole round, in parallel
+designer video --kind transform --name living --from original/living.JPG --to generated/lr-final.png --prompt "..."
+designer audio --name forest --prompt "Peaceful forest ambiance" --duration 20
+designer feedback --id lr-003 --text "Too dark, love the rug"
+designer status
+```
+
+What the SDK buys over calling the API by hand:
+
+| | Before | Now |
+|---|---|---|
+| A round of 10 designs | 10 × (upload → submit → poll → fetch), serial | one `--spec` call, parallel |
+| Reference photo uploads | one per generation | one per batch (content-hash dedup) |
+| Image resolution | 512×384 preview | native ~2390×1792 |
+| Video/audio download | `curl /api/view` with a hand-passed key | same output handle as images |
+| data.json | hand-edited between jobs | written atomically as each job lands |
+| A failed job | can wedge the batch | recorded as `failed`, batch continues |
+
+Run `designer --help` for the full surface, and `npm run typecheck` after editing
+`src/` — the JS is type-checked via JSDoc, so there's no build step.
 
 ## License
 

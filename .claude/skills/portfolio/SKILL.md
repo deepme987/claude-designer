@@ -2,7 +2,7 @@
 name: portfolio
 description: Generate a cinematic interior design portfolio — transformation videos, ambient audio, before/after sliders, spacebar slideshow. Run after design is finalized.
 argument-hint: "[optional: room to focus on]"
-allowed-tools: Read Write Edit Bash Glob Grep Agent mcp__comfyui-cloud__upload_file mcp__comfyui-cloud__submit_workflow mcp__comfyui-cloud__get_job_status mcp__comfyui-cloud__get_output
+allowed-tools: Read Write Edit Bash Glob Grep Agent
 ---
 
 # Interior Design Portfolio Generator
@@ -15,6 +15,7 @@ Before generating, verify these exist:
 - `data.json` with final designs (generations with `*-final*` in their ID or title)
 - Original "before" photos in `original/`
 - The local HTTP server running (`python3 -m http.server 8080`)
+- The `designer` CLI works — `designer status` should list the rooms
 
 If anything is missing, tell the user what's needed.
 
@@ -22,49 +23,52 @@ If anything is missing, tell the user what's needed.
 
 ### 1. Transformation Videos
 
-For each room with a final design, generate a **Kling 3.0 First-Last-Frame** video:
+For each room with a final design, one before→after morph:
 
-```
-Node: KlingOmniProFirstLastFrameNode
-First frame: original room photo
-Last frame: final design image
-Prompt: "Room slowly transforms, [room-specific], magical transformation"
-Settings: 1080p, 10 seconds
-Save to: generated/video/{room}-transform.mp4
+```bash
+designer video --kind transform --name {room}-transform --room {room} \
+  --from original/{room}.JPG --to generated/{id}-final.png \
+  --duration 10 --resolution 1080p \
+  --prompt "Room slowly transforms, [room-specific], magical transformation"
 ```
 
-Also generate **ambient room videos** using `KlingOmniProImageToVideoNode`:
+And an ambient clip per room — the still design given subtle life:
+
+```bash
+designer video --kind ambient --name {room} --room {room} \
+  --to generated/{id}-final.png --duration 5 --resolution 1080p \
+  --prompt "[subtle movement matching room theme]"
 ```
-Upload each final design
-Prompt: subtle movement matching room theme
-Settings: 1080p, 5 seconds
-Save to: generated/video/{room}.mp4
-```
+
+Land in `generated/video/{name}.mp4`, recorded under `media.video` in data.json.
 
 ### 2. Ambient Audio
 
-For each distinct theme across rooms, generate a soundscape:
+One soundscape per distinct theme across rooms:
 
-```
-Node: ElevenLabsTextToSoundEffects or StabilityAITextToAudio
-Duration: 15-30 seconds
-Save to: generated/audio/{theme}.mp3
-```
-
-Note: `get_output` only supports images. Download audio/video via:
 ```bash
-curl -L "https://api.comfy.org/api/view?filename=FILENAME&type=output" \
-  -H "Authorization: Bearer $API_KEY" -o output.mp4
+designer audio --name {theme} --duration 20 \
+  --prompt "Peaceful forest ambiance, birds, wind, distant creek"
 ```
 
-### 3. Upscale Final Images
+Lands in `generated/audio/{name}.mp3`, recorded under `media.audio`. Loops
+seamlessly by default, which is what the crossfading portfolio player wants —
+pass `--no-loop` only for one-shot stings.
 
-Design images are typically 512x384. Upscale for full-screen heroes:
+### 3. Hero Images
+
+**No upscaling step.** `designer generate` writes the model's native output, which
+is ~2390×1792 at `--resolution 2K` — already full-screen hero material. If you want
+more, regenerate the final at 4K rather than interpolating:
+
+```bash
+designer generate --room living-room --resolution 4K \
+  --reference generated/lr-final.png --title "lr-final at 4K" \
+  --prompt "[the final design's exact prompt]" --reasoning "4K hero for portfolio"
 ```
-Use GeminiNanoBanana2 with resolution: "4K"
-Or local upscale: sips --resampleWidth 2048 input.png --out output-4k.png
-Save to: generated/4k/{id}-4k.png
-```
+
+(Older projects may have a `generated/4k/` folder of `sips`-upscaled 512px images
+from before the CLI existed. Those are soft — regenerate instead of reusing them.)
 
 ### 4. Build portfolio.html
 
@@ -118,10 +122,10 @@ Create a single self-contained HTML file with:
 ### 5. Prepare for Deploy
 
 ```bash
-mkdir -p portfolio-deploy/original portfolio-deploy/generated/{4k,video,audio}
+mkdir -p portfolio-deploy/original portfolio-deploy/generated/{video,audio}
 cp portfolio.html portfolio-deploy/index.html
 cp original/* portfolio-deploy/original/
-cp generated/*-final*.png generated/4k/* portfolio-deploy/generated/
+cp generated/*-final*.png portfolio-deploy/generated/
 cp generated/video/* portfolio-deploy/generated/video/
 cp generated/audio/* portfolio-deploy/generated/audio/
 # Copy exploration images used in filmstrip
@@ -129,19 +133,31 @@ cd portfolio-deploy && git init && git add -A
 git commit -m "Portfolio: [project name]"
 ```
 
+Full-resolution PNGs are several MB each — check the total before pushing, and
+downscale the filmstrip/exploration images (the heroes should stay native).
+
 If `gh` CLI is available: `gh repo create [name] --private --source=. --push`
 
 Tell the user: "Import this repo on Vercel, Framework: Other, Deploy."
 
 ## Parallel Execution
 
-Minimize wait time — run simultaneously:
-- **Agent 1**: Upload images + submit video workflows + poll + download
-- **Agent 2**: Generate audio clips  
-- **Agent 3**: Upscale images to 4K
-- **Main thread**: Build portfolio.html
+Videos are the long pole (a few minutes each). Start them all in the background
+first, then build the page while they render:
 
-Total: ~10 minutes parallelized vs ~40 minutes sequential.
+```bash
+for room in living-room bedroom kitchen-bar; do
+  designer video --kind transform --name "$room-transform" --room "$room" \
+    --from "original/$room.JPG" --to "generated/$room-final.png" \
+    --prompt "..." &
+done
+designer audio --name forest --prompt "..." &
+wait
+```
+
+Each command owns its own job and writes data.json atomically, so running them
+concurrently is safe. Build `portfolio.html` while they run — the markup only
+needs the file paths, which are known in advance from `--name`.
 
 ## Tone
 
