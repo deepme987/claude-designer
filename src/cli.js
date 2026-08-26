@@ -46,6 +46,8 @@ Commands
   generate        Generate one or many design options for a room
   video           Generate a transformation or ambient video
   audio           Generate an ambient soundscape
+  app             Open Claude Designer in a browser (the product)
+  studio          Review a CLI-created project directory
   feedback        Record the client's reaction on a generation
   backfill-media  Register media already on disk that data.json never recorded
   portfolio init  Scaffold portfolio.json for the client-facing page
@@ -94,6 +96,24 @@ backfill-media
   designer backfill-media --dry-run    # print the plan, change nothing
 
   --dry-run           Show what would be registered and stop.
+
+app
+  --port <n>          Default 4400; falls forward if the port is taken.
+  --root <dir>        Where projects are stored. Default ~/.claude-designer/projects.
+  --no-open           Do not launch a browser.
+
+  The product: upload room photos, generate designs, keep the ones that work.
+  Everything happens in the browser; the Comfy key stays on the server. Serves
+  on 127.0.0.1 and refuses any request whose Host says otherwise.
+
+studio
+  --port <n>          Default 4321; falls forward if the port is taken.
+  --no-open           Do not launch a browser.
+
+  The review surface: every room, every option, compared against the real photo,
+  with favourites and notes. Reads data.json and writes only reactions.json, so
+  it is safe to leave running while generate is working. Serves on 127.0.0.1
+  and refuses any request whose Host says otherwise.
 
 portfolio init
   Writes portfolio.json from what the project already knows: the walk order,
@@ -557,6 +577,83 @@ async function cmdStatus(argv) {
   }
 }
 
+/** @param {string[]} argv */
+async function cmdApp(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      root: { type: "string" },
+      port: { type: "string" },
+      open: { type: "boolean", default: true },
+      "api-key": { type: "string" },
+    },
+    allowNegative: true,
+  });
+
+  const { startApp } = await import("../studio/app-index.js");
+  const { url, root } = await startApp({
+    root: /** @type {string|undefined} */ (values.root),
+    port: values.port === undefined ? undefined : numberFlag(values.port, "--port"),
+    // A key in the environment saves pasting it every restart. The app never
+    // writes one to disk itself.
+    apiKey: /** @type {string|undefined} */ (values["api-key"]) ?? process.env.COMFY_API_KEY,
+  });
+
+  console.log(`Claude Designer  ${url}`);
+  console.log(`  projects stored in ${root}`);
+  console.log(``);
+  console.log(`Ctrl-C to stop.`);
+  if (values.open) await openBrowser(url);
+  await new Promise(() => {});
+}
+
+/** @param {string[]} argv */
+async function cmdStudio(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      project: { type: "string" },
+      port: { type: "string" },
+      open: { type: "boolean", default: true },
+    },
+    allowNegative: true,
+  });
+
+  // Imported lazily: studio pulls in the server and its client, and none of the
+  // other commands need any of it.
+  const { startStudio } = await import("../studio/index.js");
+
+  const { url } = await startStudio({
+    project: /** @type {string|undefined} */ (values.project),
+    port: values.port === undefined ? undefined : numberFlag(values.port, "--port"),
+  });
+
+  console.log(`Design Studio  ${url}`);
+  console.log(`  review     ${url}`);
+  console.log(`  portfolio  ${url}/portfolio`);
+  console.log(``);
+  console.log(`  reads  data.json       (owned by Claude and this CLI)`);
+  console.log(`  writes reactions.json  (owned by studio)`);
+  console.log(``);
+  console.log(`Ctrl-C to stop.`);
+
+  if (values.open) await openBrowser(url);
+  // Hold the process open; the server is the whole point of the command.
+  await new Promise(() => {});
+}
+
+/** Best-effort browser launch. A failure here is not worth failing the command. */
+async function openBrowser(/** @type {string} */ url) {
+  const command =
+    process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
+  try {
+    const { spawn } = await import("node:child_process");
+    spawn(command, [url], { stdio: "ignore", detached: true }).unref();
+  } catch {
+    /* the URL is printed above */
+  }
+}
+
 async function main() {
   const [command, ...argv] = process.argv.slice(2);
 
@@ -578,6 +675,10 @@ async function main() {
       return cmdBackfillMedia(argv);
     case "portfolio":
       return cmdPortfolio(argv);
+    case "app":
+      return cmdApp(argv);
+    case "studio":
+      return cmdStudio(argv);
     case "status":
       return cmdStatus(argv);
     default:

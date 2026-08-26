@@ -1,0 +1,121 @@
+/* The app's own surfaces. Shares tokens with style.css rather than redefining
+   them, so the two screens cannot drift apart. */
+
+.brand { text-decoration: none; color: inherit; }
+
+.linkish {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  color: var(--ink-2); font-size: 0.85rem; text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.linkish:hover { color: var(--ink); }
+
+.primary {
+  border: 0; border-radius: var(--r-sm); background: var(--ink); color: #fff;
+  padding: 0.55rem 1.1rem; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.primary:disabled { opacity: 0.4; cursor: default; }
+
+.error { color: var(--danger); font-size: 0.85rem; }
+.hint { color: var(--ink-3); font-size: 0.78rem; margin: 0.4rem 0 1rem; }
+.lede { font-family: var(--serif); font-size: 1.05rem; color: var(--ink-2); }
+
+main.narrow { max-width: 780px; margin: 0 auto; padding: 2rem 1.25rem 5rem; width: 100%; }
+main.wide { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; width: 100%; }
+
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.page-head h1 { font-family: var(--serif); font-size: 1.7rem; margin: 0.2rem 0 0; letter-spacing: -0.02em; }
+
+/* ---- gate --------------------------------------------------------------- */
+
+.gate { min-height: 100vh; display: grid; place-items: center; padding: 2rem 1.25rem; }
+.gate-card { width: 100%; max-width: 440px; }
+.gate-card h1 { font-family: var(--serif); font-size: 2rem; margin: 0 0 0.5rem; letter-spacing: -0.03em; }
+.gate-card label { display: block; font-size: 0.8rem; font-weight: 600; margin: 1.2rem 0 0.35rem; }
+.gate-card input {
+  width: 100%; padding: 0.6rem 0.75rem; font: inherit; font-size: 0.9rem;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface);
+}
+
+/* ---- projects ------------------------------------------------------------ */
+
+.new-project { display: flex; gap: 0.6rem; margin-bottom: 1.5rem; }
+.new-project input {
+  flex: 1; padding: 0.55rem 0.75rem; font: inherit; font-size: 0.9rem;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface);
+}
+
+.project-list, .room-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.85rem; }
+.project-list a, .room-list button {
+  display: flex; gap: 0.9rem; align-items: center; width: 100%; text-align: left;
+  padding: 0.7rem; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surface); text-decoration: none; color: inherit; cursor: pointer;
+}
+.project-list a:hover, .room-list button:hover { border-color: var(--line-strong); }
+
+.thumbs { display: flex; gap: 3px; flex: none; }
+.thumbs img { width: 54px; height: 54px; object-fit: cover; border-radius: 6px; }
+.thumb-empty {
+  width: 108px; height: 54px; display: grid; place-items: center;
+  background: var(--surface-2); border-radius: 6px; font-size: 0.7rem; color: var(--ink-3);
+}
+.project-meta, .room-list div { display: flex; flex-direction: column; gap: 0.15rem; }
+.room-list img { width: 72px; height: 54px; object-fit: cover; border-radius: 6px; flex: none; }
+
+/* ---- upload -------------------------------------------------------------- */
+
+.dropzone {
+  display: flex; flex-direction: column; align-items: center; gap: 0.3rem;
+  padding: 2rem 1rem; margin-bottom: 1.5rem; cursor: pointer;
+  border: 1.5px dashed var(--line-strong); border-radius: var(--r);
+  background: var(--surface); text-align: center;
+}
+.dropzone:hover { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone input { display: none; }
+.dropzone span { font-weight: 600; font-size: 0.92rem; }
+.dropzone small { color: var(--ink-3); font-size: 0.76rem; }
+
+/* ---- room ---------------------------------------------------------------- */
+
+.room-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 1.75rem; align-items: start; }
+@media (max-width: 860px) { .room-layout { grid-template-columns: 1fr; } }
+
+.room-layout aside { position: sticky; top: 4.5rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.ref { width: 100%; border-radius: var(--r); border: 1px solid var(--line); display: block; }
+
+.picker { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 1rem; margin-bottom: 1.25rem; }
+.picker.refine { border-color: var(--favorite); background: var(--favorite-soft); }
+.picker-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.7rem; }
+.picker-head h2 { font-family: var(--serif); font-size: 1.05rem; margin: 0; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.7rem; }
+.chip {
+  border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer;
+  border-radius: 999px; padding: 0.3rem 0.75rem; font-size: 0.82rem; color: var(--ink-2);
+  display: inline-flex; align-items: center; gap: 0.4rem;
+}
+.chip::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--chip, var(--ink-3)); }
+.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.steer {
+  width: 100%; padding: 0.5rem 0.65rem; font: inherit; font-size: 0.86rem; margin-bottom: 0.7rem;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface);
+}
+
+.working {
+  font-size: 0.85rem; color: var(--ink-2); background: var(--accent-soft);
+  border-radius: var(--r-sm); padding: 0.55rem 0.8rem; margin: 0 0 1rem;
+}
+
+.settings {
+  display: grid; gap: 0.7rem; padding: 1rem; margin-bottom: 1.25rem;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface);
+}
+.settings label { display: grid; gap: 0.25rem; font-size: 0.8rem; font-weight: 600; }
+.settings input {
+  padding: 0.45rem 0.6rem; font: inherit; font-size: 0.86rem; font-weight: 400;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface);
+}
+.settings .primary { justify-self: start; }
+
+.card-pending small { max-width: 90%; text-align: center; line-height: 1.35; }

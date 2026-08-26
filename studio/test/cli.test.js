@@ -1,5 +1,6 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -573,5 +574,22 @@ describe("backfill-media", () => {
     const config = loadConfig({ project: dir, apiKey: "unused" });
     const plan = await planBackfill(config, await Store.open(dataPath));
     assert.deepEqual(plan, { additions: [], conflicts: [], registered: [] });
+  });
+});
+
+describe("the command surface", () => {
+  const source = readFileSync(fileURLToPath(new URL("../../src/cli.js", import.meta.url)), "utf-8");
+
+  // `designer studio` was silently lost once, when a concurrent edit to cli.js
+  // overwrote it and nothing checked. Asserted against the source rather than by
+  // running each command, because some of them (studio) are servers that never
+  // exit — a dispatch test that spawns them hangs forever.
+  const COMMANDS = ["generate", "video", "audio", "studio", "feedback", "backfill-media", "portfolio", "status"];
+
+  test("every command is listed in the help and wired into the dispatcher", () => {
+    for (const command of COMMANDS) {
+      assert.ok(source.includes(`case "${command}":`), `"${command}" is not in the dispatcher`);
+      assert.match(source, new RegExp(`^\\s{2}${command}\\s`, "m"), `"${command}" is not listed in the help`);
+    }
   });
 });
