@@ -303,3 +303,89 @@ test.describe("the live poll", () => {
     await expect(page.locator(".banner")).toHaveCount(0, { timeout: 10_000 });
   });
 });
+
+test.describe("shapes that used to break the page", () => {
+  // A `%` in a room id threw URIError out of decodeURIComponent. In the state
+  // initializer that killed the first render and left a white page.
+  test("a room id containing a percent sign is selectable and survives a reload", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("tab", { name: /Odd Room/ }).click();
+    await expect(page.getByRole("heading", { name: "Odd Room", level: 1 })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Odd Room", level: 1 })).toBeVisible();
+    await expect(page.locator(".card")).toHaveCount(1);
+  });
+
+  // `openQuestions: []` printed a bare "0" into the room header, because preact
+  // renders numbers and `[].length && x` evaluates to 0, not false.
+  test("an empty openQuestions list renders nothing, not a literal zero", async ({ page }) => {
+    await page.goto("/#/odd%25room");
+    await expect(page.getByRole("heading", { name: "Odd Room", level: 1 })).toBeVisible();
+    await expect(page.locator(".open-questions")).toHaveCount(0);
+    await expect(page.locator(".room-head")).not.toContainText("0");
+  });
+
+  // No image plus a non-pending status used to render src="", which resolves to
+  // the studio page itself and paints a broken-image icon.
+  test("a completed generation with no image says so instead of loading the page as an image", async ({ page }) => {
+    /** @type {string[]} */
+    const badRequests = [];
+    page.on("response", (r) => {
+      if (r.request().resourceType() === "image" && !r.ok()) badRequests.push(r.url());
+    });
+
+    await page.goto("/#/odd%25room");
+    const card = page.locator('.card[data-id="od-001"]');
+    await expect(card.locator(".card-pending")).toHaveText("No image");
+    await expect(card.locator("img")).toHaveCount(0);
+    expect(badRequests, "no image request should have been made at all").toEqual([]);
+  });
+});
+
+test.describe("reactions under real interaction", () => {
+  // The interaction that lost data: clicking a verdict blurs the note field, so
+  // both writes fire in the same tick. Each was a full rewrite of the sidecar
+  // from a snapshot taken before the other, and one was silently discarded.
+  test("typing a note and immediately clicking Favorite keeps both", async ({ page }) => {
+    await page.goto("/");
+    const card = page.locator('.card[data-id="lr-001"]');
+
+    await card.locator("textarea").fill("the rug works");
+    await card.getByRole("button", { name: "★ Favorite" }).click();
+
+    await expect(card.getByRole("button", { name: "★ Favorite" })).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(async () => {
+        try {
+          const doc = JSON.parse(await readFile(join(FIXTURE_DIR, "reactions.json"), "utf-8"));
+          const r = doc.reactions["lr-001"];
+          return r && `${r.verdict}|${r.note}`;
+        } catch {
+          return undefined;
+        }
+      })
+      .toBe("favorite|the rug works");
+
+    await page.reload();
+    await expect(page.locator('.card[data-id="lr-001"] textarea')).toHaveValue("the rug works");
+    await expect(page.locator('.card[data-id="lr-001"]')).toHaveAttribute("data-verdict", "favorite");
+  });
+
+  // A poll that renamed the open room used to swap it under the viewer, so the
+  // keyboard verdict keys filed against a different room's generation.
+  test("the viewer closes rather than retargeting when its room changes", async ({ page }) => {
+    await page.goto("/");
+    await page.locator('.card[data-id="lr-001"] .card-img').click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+
+    await editData((data) => {
+      data.rooms[0].id = "living-room-renamed";
+    });
+    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 10_000 });
+
+    await editData((data) => {
+      data.rooms[0].id = "living-room";
+    });
+  });
+});

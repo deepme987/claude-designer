@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { request as httpRequest } from "node:http";
 
-import { createStudioServer, parseRange } from "../lib/server.js";
+import { createStudioServer, isLocalHost, parseRange } from "../lib/server.js";
 
 /** @type {string} */ let dir;
 /** @type {import("node:http").Server} */ let server;
@@ -203,5 +204,63 @@ describe("parseRange", () => {
     assert.equal(parseRange("bytes=-", 1000), null);
     assert.equal(parseRange("bytes=1000-", 1000), "unsatisfiable");
     assert.equal(parseRange("bytes=500-100", 1000), "unsatisfiable");
+  });
+});
+
+describe("isLocalHost", () => {
+  test("accepts the names a real local client dials", () => {
+    for (const host of ["localhost", "localhost:4321", "127.0.0.1", "127.0.0.1:4321", "[::1]:4321"]) {
+      assert.equal(isLocalHost(host), true, host);
+    }
+  });
+
+  // Binding to 127.0.0.1 does not stop DNS rebinding: a page can point a
+  // hostname it controls at the loopback address and then read this API as
+  // same-origin. The browser sends the name it dialled, which is the tell.
+  test("refuses a rebound hostname and a missing Host", () => {
+    for (const host of ["evil.example", "evil.example:4321", "attacker.localtest.me", "0.0.0.0", "", undefined]) {
+      assert.equal(isLocalHost(host), false, String(host));
+    }
+  });
+
+  // "localhost.evil.example" must not pass on a prefix match.
+  test("matches the whole hostname, not a prefix", () => {
+    assert.equal(isLocalHost("localhost.evil.example"), false);
+    assert.equal(isLocalHost("127.0.0.1.evil.example"), false);
+  });
+});
+
+describe("the Host gate on real requests", () => {
+  /**
+   * Raw http.request, not fetch: `Host` is a forbidden header name, so undici
+   * silently drops it and the request goes out with the real host — which would
+   * make this test pass against a server with no gate at all.
+   *
+   * @param {string} path @param {string} host
+   */
+  function requestWithHost(path, host) {
+    const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    return new Promise((resolvePromise, rejectPromise) => {
+      const req = httpRequest(
+        { hostname: "127.0.0.1", port, path, method: "GET", headers: { Host: host } },
+        (res) => {
+          res.resume();
+          resolvePromise(res.statusCode);
+        },
+      );
+      req.on("error", rejectPromise);
+      req.end();
+    });
+  }
+
+  test("serves a request that looks local", async () => {
+    assert.equal(await requestWithHost("/api/project", "127.0.0.1"), 200);
+    assert.equal(await requestWithHost("/api/project", "localhost:1234"), 200);
+  });
+
+  test("refuses a rebound hostname on every route", async () => {
+    assert.equal(await requestWithHost("/api/project", "evil.example"), 403);
+    assert.equal(await requestWithHost("/files/generated/lr-001.png", "evil.example"), 403);
+    assert.equal(await requestWithHost("/", "evil.example"), 403);
   });
 });

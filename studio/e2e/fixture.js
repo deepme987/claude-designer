@@ -91,6 +91,30 @@ export async function buildFixture() {
         ],
       },
       { id: "empty-room", name: "Empty Room", generations: [] },
+      {
+        // A room id with a percent sign. Legal in a URL fragment, survives
+        // assignment, and used to throw URIError out of decodeURIComponent —
+        // which in the state initializer took the whole page down to blank.
+        id: "odd%room",
+        name: "Odd Room",
+        // An EMPTY openQuestions array rendered a literal "0", because preact
+        // prints numbers and `[].length && x` yields 0 rather than false.
+        openQuestions: [],
+        generations: [
+          {
+            // Completed, with no image. `status` is optional in real data and a
+            // failed or interrupted row keeps a path to a file never written, so
+            // this must not render <img src=""> — which resolves to the page.
+            id: "od-001",
+            title: "Never downloaded",
+            status: "completed",
+            prompt: "p",
+            reasoning: "r",
+            timestamp: "2026-04-09T13:00:00Z",
+            feedback: "",
+          },
+        ],
+      },
     ],
     designDecisions: { theme: "forest", couch: "cream 3-seater" },
   };

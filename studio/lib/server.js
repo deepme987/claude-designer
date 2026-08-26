@@ -5,6 +5,12 @@
  * that come from a JSON document an LLM writes, and it has no authentication.
  * It binds to 127.0.0.1 and nothing else.
  *
+ * Binding is not the whole threat model. Any page the user visits can point a
+ * hostname it controls at 127.0.0.1 (DNS rebinding) and then read /api/project
+ * and everything under /files/* as same-origin, because the browser believes it
+ * is talking to that hostname. The Host header is what distinguishes those
+ * requests from a real local one, so it is checked on every request.
+ *
  * Routes
  *   GET  /                     the app shell
  *   GET  /portfolio            the client-facing page shell
@@ -30,6 +36,20 @@ import { ReactionStore } from "./reactions.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const STUDIO_DIR = resolve(HERE, "..");
 const PKG_ROOT = resolve(STUDIO_DIR, "..");
+
+/**
+ * Accept only the names a real local client uses. An IP literal or an
+ * attacker-controlled hostname resolving to 127.0.0.1 is refused, which is what
+ * closes DNS rebinding — the browser sends the hostname it dialled, not the
+ * address it resolved to.
+ *
+ * @param {string|undefined} host
+ */
+export function isLocalHost(host) {
+  if (!host) return false; // HTTP/1.1 requires Host; a request without one is not a browser's
+  const name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
+  return name === "localhost" || name === "127.0.0.1" || name === "[::1]" || name === "::1";
+}
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -68,6 +88,12 @@ export function createStudioServer({ projectDir, dataPath }) {
   let lastGood = /** @type {any} */ (null);
 
   const server = createServer((req, res) => {
+    if (!isLocalHost(req.headers.host)) {
+      // Deliberately terse: a rebinding probe learns nothing about what exists.
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      res.end("studio only serves localhost\n");
+      return;
+    }
     handle(req, res).catch((err) => {
       console.error(`[studio] ${req.method} ${req.url} failed:`, err);
       if (!res.headersSent) sendJson(res, 500, { error: "internal error" });

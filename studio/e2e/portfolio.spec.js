@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -55,9 +55,15 @@ test.describe("the document", () => {
   });
 
   test("states the real generation count rather than a round number", async ({ page }) => {
+    // Derived from the fixture, not hardcoded: the count is the whole point of
+    // the assertion, and a literal silently becomes wrong the moment the fixture
+    // grows a room.
+    const data = JSON.parse(await readFile(join(FIXTURE_DIR, "data.json"), "utf-8"));
+    const rooms = data.rooms.length;
+    const options = data.rooms.reduce((/** @type {number} */ n, /** @type {any} */ r) => n + r.generations.length, 0);
+
     await page.goto("/portfolio");
-    // The fixture has 4 living-room options and 1 bedroom option, across 3 rooms.
-    await expect(page.locator("#exploration")).toContainText("5 options across 3 rooms");
+    await expect(page.locator("#exploration")).toContainText(`${options} options across ${rooms} rooms`);
   });
 });
 
