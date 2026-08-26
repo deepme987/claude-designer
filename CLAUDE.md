@@ -26,7 +26,8 @@ When the user shares photos, immediately:
    - Views through windows
    - Room dimensions (estimate from photos)
 
-2. **Build the review interface** — create `index.html`, `data.json`, start the server
+2. **Start the studio** — `designer studio` (see below). Do NOT hand-write an
+   `index.html`; that is what studio is
 
 3. **Ask these questions** (don't dump them all at once — conversational):
    - "What rooms matter most to you? Where do you spend the most time?"
@@ -160,7 +161,36 @@ Videos land in `generated/video/<name>.mp4`, audio in `generated/audio/<name>.mp
 both recorded under `media` in data.json. Video and audio download through the same
 path as images — the old `curl /api/view` workaround is gone.
 
+### The review surface
+
+```bash
+designer studio          # http://127.0.0.1:4321, opens a browser
+```
+
+One local app over the project directory. It polls `data.json` every few seconds
+and reconciles, so options appear while the user is reading and nothing they have
+open snaps shut. The user browses rooms, compares any option against the room's
+reference photo, favourites or passes, and writes notes.
+
+**Never hand-build a review page.** Earlier versions of this file told you to
+create an `index.html` per project, which is why that page was rebuilt from
+scratch every session and accumulated bugs nobody fixed.
+
+**Studio never writes `data.json`.** It owns `reactions.json` alongside it:
+
+```json
+{ "version": 1, "reactions": { "lr-018": { "verdict": "favorite", "note": "the rug works" } } }
+```
+
+Read that file to learn what the user actually chose. It is the durable record of
+their reactions, and it is safe to read at any time — including mid-batch, since
+studio and the CLI never write the same file.
+
 ### Recording feedback
+
+`designer feedback` records verbal feedback into `data.json` — use it for what the
+user says to you in conversation. What they click in studio lands in
+`reactions.json` on its own; do not copy one into the other.
 
 ```bash
 designer feedback --id lr-003 --text "Love the rug. Couch too bulky."
@@ -169,8 +199,13 @@ designer feedback --id lr-003 --text "Love the rug. Couch too bulky."
 ### Checking state
 
 ```bash
-designer status    # per-room counts, next ID, media
+designer status          # per-room counts, next ID, media
+designer backfill-media --dry-run   # register video/audio already on disk
 ```
+
+`backfill-media` exists because media generated outside a CLI run never reaches
+the `media` block, and there was no way to register an existing file. It says what
+it inferred before it writes anything, and is idempotent.
 
 ### What the MCP server is still for
 
@@ -328,5 +363,12 @@ If the user seems stuck or gives vague feedback, try:
 9. **Generate a whole round in one call** — put every option in a `--spec` batch
    rather than calling `designer generate` once per design; the batch runs in
    parallel and a round of 10 takes about as long as its slowest single job
-10. **Let the CLI write data.json** — it saves as each job lands and the browser
-    auto-refreshes every 3 seconds, so options appear while the rest still run
+10. **Let the CLI write data.json** — it saves as each job lands, and studio picks
+    the change up within a few seconds, so options appear while the rest still run
+11. **Never hand-edit data.json while a batch is running.** The store loads the
+    whole document at process start and writes it back wholesale, so an edit made
+    mid-batch is overwritten by the next job that lands
+12. **`priority` is a generation budget, not a walk order.** If you need the order
+    someone moves through the home, that is `walk` in `portfolio.json`
+13. **Never paraphrase the user's feedback into copy.** Quote it or omit it — a
+    hand-written portfolio once presented a rejected option as a liked direction

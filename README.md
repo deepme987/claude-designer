@@ -6,18 +6,18 @@ Take photos of your space. Claude does the rest — asks the right questions, ge
 
 ## What You Get
 
-- **60+ design explorations** across all your rooms
-- **Interactive review interface** with before/after comparison
-- **Cinematic portfolio page** with transformation videos, ambient audio, and slideshow navigation
-- **Shopping guide** with color palettes, prioritized lists, and layout rules
-- **One-click Vercel deploy** to share with anyone
+- **Dozens of design explorations** across all your rooms, generated in parallel
+- **A local review app** (`designer studio`) — browse every option, compare it
+  against the room's real photo, favourite, pass, and leave notes. It updates
+  live while Claude is still generating.
+- **A portfolio page** built from your data rather than hand-written per project
+- **A shopping guide** with palettes and prioritized lists
 
 ## Requirements
 
 - [Claude Code](https://claude.ai/code) (CLI or desktop app)
 - Node.js 22+ and a [Comfy Cloud](https://cloud.comfy.org) API key
 - Photos of your current space (phone photos work great)
-- Python 3 (for local preview server)
 
 Optional: the ComfyUI Cloud MCP server, for node/template discovery during a
 session. Generation itself does not need it — that runs through the `designer`
@@ -74,7 +74,7 @@ Then just say:
 
 1. Look at every photo and catalog what's in each room
 2. Ask you targeted questions about your lifestyle, preferences, and constraints
-3. Build a review interface at http://localhost:8080
+3. Start the review app at http://127.0.0.1:4321
 4. Generate 10+ diverse design options for your main room
 5. Ask for your reactions and iterate
 6. Expand to other rooms once the direction is clear
@@ -123,13 +123,34 @@ Deploy to Vercel → share with friends
 
 You don't need to know what style you want. You don't need design vocabulary. Just react honestly to what you see. Claude figures out the pattern.
 
+## The review app
+
+```bash
+designer studio          # http://127.0.0.1:4321
+```
+
+Two things worth knowing about how it treats your data.
+
+**It never writes `data.json`.** That file belongs to Claude and the `designer`
+CLI, whose store loads it whole and writes it back whole — two writers would mean
+last-writer-wins on the entire document, and a batch of ten saves about thirty
+times. Studio keeps your reactions in `reactions.json` beside it, which it owns
+alone. Nothing you click can cost you a generation.
+
+**It shows you what is actually there.** Media is discovered on disk rather than
+read from a manifest, so a video that has not been generated renders nothing
+instead of a poster image pretending to be one.
+
+It binds to `127.0.0.1` only. It serves files from your project directory and has
+no authentication; it is not something to expose on a network.
+
 ## The Stack
 
-- **Claude Code** — orchestration, design reasoning, HTML/CSS/JS
+- **Claude Code** — orchestration and design reasoning
 - **`designer` CLI** — generation, built on the [Comfy TypeScript SDK](https://github.com/Comfy-Org/comfy-typescript-sdk)
 - **Comfy Cloud** — Nano Banana 2 (images), Kling 3.0 (video), ElevenLabs (sound)
-- **Vanilla HTML/CSS/JS** — the review interface and portfolio have zero dependencies
-- **Vercel** — one-click deploy (optional, $0-20/mo)
+- **Preact via an import map** — the app is real ES modules with no bundler and
+  no build step; `node --test` and Playwright cover it
 
 ## The `designer` CLI
 
@@ -156,8 +177,13 @@ What the SDK buys over calling the API by hand:
 | data.json | hand-edited between jobs | written atomically as each job lands |
 | A failed job | can wedge the batch | recorded as `failed`, batch continues |
 
-Run `designer --help` for the full surface, and `npm run typecheck` after editing
-`src/` — the JS is type-checked via JSDoc, so there's no build step.
+Run `designer --help` for the full surface. After editing anything:
+
+```bash
+npm run check     # typecheck + unit tests + end-to-end
+```
+
+The JS is type-checked through JSDoc, so there is no build step anywhere.
 
 ## License
 
