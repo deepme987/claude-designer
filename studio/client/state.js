@@ -79,13 +79,22 @@ export function createProjectFeed({ onChange }) {
       primed = true;
       project = next;
 
-      // `ok: false` means the server served the last good document because the
-      // live one is unreadable. Show the data AND say it is stale.
-      status = next.ok === false ? "stale" : next.inFlight?.active ? "working" : "live";
+      // `ok: false` means the live document is unreadable. That is "stale" only
+      // when there is a previous version still on screen; with nothing ever
+      // loaded it is a plain error, and calling it stale would imply otherwise.
+      status =
+        next.ok === false
+          ? (next.rooms?.length ?? 0) > 0
+            ? "stale" // a previous version is still on screen
+            : "unreadable" // the server is fine; the project is not
+          : next.inFlight?.active
+            ? "working"
+            : "live";
       error = next.ok === false ? next.error ?? "data.json is unreadable" : null;
       emit();
     } catch (err) {
       if (/** @type {Error} */ (err).name === "AbortError") return;
+      // A genuine transport failure — the server is gone, not the data.
       status = project ? "stale" : "error";
       error = /** @type {Error} */ (err).message;
       emit();

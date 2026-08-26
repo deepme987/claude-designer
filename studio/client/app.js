@@ -14,13 +14,18 @@ import { RoomView } from "./room.js";
 import { Lightbox } from "./lightbox.js";
 import { count } from "./util.js";
 
+/** The five states worth distinguishing, in the words a person would use. */
 const STATUS_TEXT = {
   loading: "connecting",
   live: "live",
   working: "generating",
   stale: "stale",
+  unreadable: "no project",
   error: "disconnected",
 };
+
+/** Statuses where something is wrong and the banner should explain it. */
+const PROBLEM_STATES = new Set(["stale", "unreadable"]);
 
 function App() {
   const [feedState, setFeedState] = useState(
@@ -163,11 +168,18 @@ function App() {
       </nav>`}
 
       <main>
-        ${feedState.status === "stale" &&
-        html`<p class="banner">
-          <strong>Showing the last good data.</strong> ${feedState.error}
-          ${project.hint && html` ${project.hint}`}
-        </p>`}
+        ${PROBLEM_STATES.has(feedState.status) &&
+        (rooms.length > 0
+          ? // There is real data on screen and it is out of date.
+            html`<p class="banner">
+              <strong>Showing the last good data.</strong> ${feedState.error}
+              ${project.hint && html` ${project.hint}`}
+            </p>`
+          : // Nothing was ever loaded — do not claim to be showing anything.
+            html`<p class="banner">
+              <strong>Cannot read this project.</strong> ${feedState.error}
+              ${project.hint && html` ${project.hint}`}
+            </p>`)}
         ${writeError && html`<p class="banner"><strong>Could not save.</strong> ${writeError}</p>`}
 
         ${activeRoom
@@ -180,10 +192,15 @@ function App() {
               onVerdict=${onVerdict}
               onNote=${onNote}
             />`
-          : html`<div class="empty">
-              <h2>No rooms yet</h2>
-              <p>Add rooms to <code>data.json</code>, or ask Claude to catalog your photos.</p>
-            </div>`}
+          : PROBLEM_STATES.has(feedState.status)
+            ? null // the banner above already says what is wrong
+            : html`<div class="empty">
+                <h2>No rooms yet</h2>
+                <p>
+                  Put photos in <code>original/</code> and ask Claude to catalog them, or add rooms to
+                  <code>data.json</code> by hand.
+                </p>
+              </div>`}
       </main>
 
       ${lightboxIndex !== null &&

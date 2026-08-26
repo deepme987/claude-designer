@@ -105,6 +105,7 @@ button { font: inherit; color: inherit; }
   background: var(--accent);
 }
 .livedot[data-state="stale"]::before { background: var(--favorite); }
+.livedot[data-state="unreadable"]::before,
 .livedot[data-state="error"]::before { background: var(--danger); }
 .livedot[data-state="working"]::before { animation: pulse 1.4s ease-in-out infinite; }
 
