@@ -12,12 +12,19 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "studio": "node src/cli.js studio",
+    "test": "node --test \"studio/test/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && npm run test:e2e"
   },
   "dependencies": {
-    "@comfyorg/sdk": "^0.1.5"
+    "@comfyorg/sdk": "^0.1.5",
+    "htm": "^3.1.1",
+    "preact": "^10.29.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@types/node": "^22.10.0",
     "typescript": "^5.8.3"
   }

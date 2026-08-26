@@ -151,6 +151,53 @@ async function runTracked({
 }
 
 /**
+ * Refuse a concurrency that would quietly do nothing.
+ *
+ * `Number("abc")` is NaN, `Math.min(NaN, n)` is NaN, and `Array.from({length:
+ * NaN})` is an empty array — so a garbage `--concurrency` used to spawn zero
+ * workers, resolve `Promise.all([])` instantly and report `0/10 completed in
+ * 0s` with no error anywhere. The rows for those ten jobs were already on disk
+ * as `generating`, and nothing was ever going to resolve them. Checked before
+ * anything is written, so the batch fails instead of half-existing.
+ *
+ * @param {number} limit
+ * @returns {number}
+ */
+export function assertConcurrency(limit) {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error(
+      `--concurrency must be a positive whole number, got ${JSON.stringify(limit)}.`,
+    );
+  }
+  return limit;
+}
+
+/**
+ * Names that are safe to turn into a filename under `generated/`.
+ *
+ * `--name` reaches `resolveInProject` as `generated/video/<name>.mp4`, so a
+ * name is a path fragment whether or not it was meant to be one. The project
+ * boundary in config.js catches an escape, but a slug rule catches it here with
+ * a message about the flag the user actually typed.
+ */
+const SAFE_MEDIA_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/**
+ * @param {string} name
+ * @returns {string}
+ */
+export function assertMediaName(name) {
+  if (typeof name !== "string" || !SAFE_MEDIA_NAME.test(name)) {
+    throw new Error(
+      `--name must start with a letter or digit and contain only letters, digits, ` +
+        `dashes and underscores (got ${JSON.stringify(name)}). It becomes a filename ` +
+        `under generated/.`,
+    );
+  }
+  return name;
+}
+
+/**
  * Run `tasks` with at most `limit` in flight. Never rejects: each slot resolves
  * to `{ok: true, value}` or `{ok: false, error}` so one bad job cannot abort
  * the batch.
@@ -160,7 +207,8 @@ async function runTracked({
  * @param {number} limit
  * @returns {Promise<Array<{ok: true, value: T} | {ok: false, error: Error}>>}
  */
-async function runPool(tasks, limit) {
+export async function runPool(tasks, limit) {
+  assertConcurrency(limit);
   /** @type {Array<{ok: true, value: T} | {ok: false, error: Error}>} */
   const results = new Array(tasks.length);
   let next = 0;
@@ -260,6 +308,7 @@ export async function generateImages({
   log = console.log,
 }) {
   const { imageGraph, NODES } = await import("./graphs.js");
+  assertConcurrency(concurrency);
   await ensureOutputDirs(config);
 
   const room = store.room(roomId);
@@ -385,6 +434,7 @@ export async function generateVideo({
   log = console.log,
 }) {
   const { transformVideoGraph, ambientVideoGraph, NODES } = await import("./graphs.js");
+  assertMediaName(name);
   await ensureOutputDirs(config);
 
   if (kind === "transform" && !from) {
@@ -470,6 +520,7 @@ export async function generateAudio({
   log = console.log,
 }) {
   const { audioGraph, NODES } = await import("./graphs.js");
+  assertMediaName(name);
   await ensureOutputDirs(config);
 
   const workflow = client.workflows.fromJson(

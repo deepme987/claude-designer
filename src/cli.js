@@ -11,15 +11,22 @@
  *   designer video --kind transform --name living-transform --from original/living.JPG --to generated/lr-final.png --prompt "…"
  *   designer audio --name forest --prompt "Peaceful forest ambiance" --duration 20
  *   designer feedback --id lr-003 --text "Too dark, love the rug"
+ *   designer backfill-media --dry-run
  *   designer status
  */
 
 import { parseArgs } from "node:util";
 import { readFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { createClient, loadConfig } from "./config.js";
+import { loadConfig } from "./config.js";
+import { createClient } from "./client.js";
 import { Store, prefixFor } from "./store.js";
+import { backfillMedia } from "./backfill.js";
 import {
+  assertConcurrency,
   describeError,
   generateAudio,
   generateImages,
@@ -27,15 +34,18 @@ import {
   installInterruptHandler,
 } from "./runner.js";
 
+/** @typedef {import("./runner.js").GenerationSpec} GenerationSpec */
+
 const USAGE = `
 designer — Comfy Cloud integration for Claude Designer
 
 Commands
-  generate   Generate one or many design options for a room
-  video      Generate a transformation or ambient video
-  audio      Generate an ambient soundscape
-  feedback   Record the client's reaction on a generation
-  status     Show rooms, generation counts, and media
+  generate        Generate one or many design options for a room
+  video           Generate a transformation or ambient video
+  audio           Generate an ambient soundscape
+  feedback        Record the client's reaction on a generation
+  backfill-media  Register media already on disk that data.json never recorded
+  status          Show rooms, generation counts, and media
 
 Common options
   --project <dir>    Project directory (default: cwd)
@@ -48,12 +58,13 @@ generate
   --title/--prompt/--reasoning/--seed/--reference
                          Single generation instead of --spec.
   --resolution <1K|2K|4K>  Default 2K.
-  --concurrency <n>      Jobs in flight. Default 8.
+  --concurrency <n>      Jobs in flight, a positive whole number. Default 8.
   --watch                Stream per-job status lines while they run.
 
 video
   --kind <transform|ambient>  Default transform.
-  --name <name>               Required. Output is generated/video/<name>.mp4.
+  --name <name>               Required. Letters, digits, dash, underscore.
+                              Output is generated/video/<name>.mp4.
   --to <path>                 Required. The final design image.
   --from <path>               Required for transform. The before photo.
   --prompt <text>             Required.
@@ -70,6 +81,15 @@ audio
 feedback
   --id <generation>   Required.
   --text <feedback>   Required. Recorded verbatim.
+
+backfill-media
+  Scans generated/video and generated/audio and adds a media entry for every
+  file data.json has never recorded, inferring kind and room from the filename.
+  Existing entries are never touched, and a second run adds nothing.
+
+  designer backfill-media --dry-run    # print the plan, change nothing
+
+  --dry-run           Show what would be registered and stop.
 `.trim();
 
 /** @param {string|undefined} value @param {string} flag @returns {string} */
@@ -78,30 +98,121 @@ function required(value, flag) {
   return value;
 }
 
-/** @param {string} path @returns {Promise<string>} */
-async function readSpec(path) {
-  if (path !== "-") return readFile(path, "utf-8");
-  /** @type {Buffer[]} */
-  const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
-  return Buffer.concat(chunks).toString("utf-8");
+/**
+ * Coerce a numeric flag, refusing what `Number()` quietly turns into NaN.
+ *
+ * Unchecked, `--seed abc` became NaN, and `JSON.stringify` writes NaN as
+ * `null` — so data.json ended up with `"seed": null` on a row whose schema says
+ * `number | undefined`, and nothing complained until something downstream tried
+ * to reuse the seed.
+ *
+ * @param {unknown} value
+ * @param {string} flag
+ * @returns {number|undefined}
+ */
+export function numberFlag(value, flag) {
+  if (value === undefined) return undefined;
+  const text = String(value).trim();
+  const parsed = text === "" ? Number.NaN : Number(text);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`${flag} must be a number, got ${JSON.stringify(value)}.`);
+  }
+  return parsed;
 }
 
 /**
- * @param {Record<string, unknown>} values
- * @returns {Promise<{config: import("./config.js").Config, client: import("@comfyorg/sdk").Comfy, store: Store}>}
+ * Validate one `--spec` entry.
+ *
+ * An entry with no `title` used to produce `title: undefined`, which
+ * `JSON.stringify` drops entirely — leaving a generation row with a different
+ * key set from every other row in the file. The index is in every message
+ * because a batch is typically a dozen entries deep and "title is required"
+ * alone does not say which one.
+ *
+ * @param {unknown} entry
+ * @param {number} index
+ * @returns {GenerationSpec}
  */
-async function context(values) {
-  const config = loadConfig({
-    project: /** @type {string|undefined} */ (values.project),
-    apiKey: /** @type {string|undefined} */ (values["api-key"]),
-  });
-  const store = await Store.open(config.dataPath);
-  return { config, client: createClient(config), store };
+function coerceSpec(entry, index) {
+  const where = `--spec entry ${index}`;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    throw new Error(`${where} must be an object.`);
+  }
+  const raw = /** @type {Record<string, unknown>} */ (entry);
+
+  /** @type {GenerationSpec} */
+  const spec = {
+    title: text(raw.title, `${where}: "title"`),
+    prompt: text(raw.prompt, `${where}: "prompt"`),
+  };
+
+  if (raw.reasoning !== undefined) spec.reasoning = text(raw.reasoning, `${where}: "reasoning"`);
+  if (raw.reference !== undefined) spec.reference = text(raw.reference, `${where}: "reference"`);
+  if (raw.aspectRatio !== undefined) {
+    spec.aspectRatio = text(raw.aspectRatio, `${where}: "aspectRatio"`);
+  }
+  if (raw.seed !== undefined) {
+    if (typeof raw.seed !== "number" || !Number.isFinite(raw.seed)) {
+      throw new Error(`${where}: "seed" must be a finite number, got ${JSON.stringify(raw.seed)}.`);
+    }
+    spec.seed = raw.seed;
+  }
+  if (raw.resolution !== undefined) {
+    if (raw.resolution !== "1K" && raw.resolution !== "2K" && raw.resolution !== "4K") {
+      throw new Error(
+        `${where}: "resolution" must be 1K, 2K or 4K, got ${JSON.stringify(raw.resolution)}.`,
+      );
+    }
+    spec.resolution = raw.resolution;
+  }
+  return spec;
 }
 
-/** @param {string[]} argv */
-async function cmdGenerate(argv) {
+/** @param {unknown} value @param {string} where @returns {string} */
+function text(value, where) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`${where} must be a non-empty string, got ${JSON.stringify(value)}.`);
+  }
+  return value;
+}
+
+/**
+ * Validate a whole `--spec` document.
+ * @param {unknown} parsed
+ * @returns {GenerationSpec[]}
+ */
+export function coerceSpecs(parsed) {
+  const entries =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? /** @type {Record<string, unknown>} */ (parsed).generations
+      : parsed;
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new Error('--spec must be a JSON array, or an object with a "generations" array.');
+  }
+  return entries.map(coerceSpec);
+}
+
+/**
+ * @typedef {object} GenerateArgs
+ * @property {string|undefined} project
+ * @property {string|undefined} apiKey
+ * @property {string} roomId
+ * @property {string|undefined} spec  Path to the batch, or "-" for stdin.
+ * @property {GenerationSpec|undefined} single Built from the flags when there is no --spec.
+ * @property {"1K"|"2K"|"4K"} resolution
+ * @property {number} concurrency
+ * @property {boolean} watch
+ */
+
+/**
+ * Parse and validate `generate`'s flags. Pure — no filesystem, no credentials —
+ * so the coercion rules can be tested without a project or an API key, which is
+ * how the NaN and zero-concurrency bugs got to ship in the first place.
+ *
+ * @param {string[]} argv
+ * @returns {GenerateArgs}
+ */
+export function parseGenerateArgs(argv) {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -120,40 +231,82 @@ async function cmdGenerate(argv) {
     },
   });
 
-  const roomId = required(/** @type {string|undefined} */ (values.room), "--room");
-  const { config, client, store } = await context(values);
+  const spec = /** @type {string|undefined} */ (values.spec);
+  /** @type {GenerationSpec|undefined} */
+  let single;
+  if (!spec) {
+    single = {
+      title: required(/** @type {string|undefined} */ (values.title), "--title"),
+      prompt: required(/** @type {string|undefined} */ (values.prompt), "--prompt"),
+      reasoning: /** @type {string|undefined} */ (values.reasoning),
+      reference: /** @type {string|undefined} */ (values.reference),
+      seed: numberFlag(values.seed, "--seed"),
+    };
+  }
+
+  return {
+    project: /** @type {string|undefined} */ (values.project),
+    apiKey: /** @type {string|undefined} */ (values["api-key"]),
+    roomId: required(/** @type {string|undefined} */ (values.room), "--room"),
+    spec,
+    single,
+    resolution: /** @type {"1K"|"2K"|"4K"} */ (values.resolution),
+    concurrency: assertConcurrency(numberFlag(values.concurrency, "--concurrency") ?? 8),
+    watch: /** @type {boolean} */ (values.watch),
+  };
+}
+
+/** @param {string} path @returns {Promise<string>} */
+async function readSpec(path) {
+  if (path !== "-") return readFile(path, "utf-8");
+  /** @type {Buffer[]} */
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf-8");
+}
+
+/**
+ * @param {{project?: string, apiKey?: string}} values
+ * @returns {Promise<{config: import("./config.js").Config, client: import("@comfyorg/sdk").Comfy, store: Store}>}
+ */
+async function context(values) {
+  const config = loadConfig({ project: values.project, apiKey: values.apiKey });
+  const store = await Store.open(config.dataPath);
+  return { config, client: createClient(config), store };
+}
+
+/**
+ * A config for the commands that only edit data.json. They need no credentials,
+ * so a placeholder key keeps `loadConfig`'s "no API key" error out of the way.
+ * @param {{project?: unknown, "api-key"?: unknown}} values
+ */
+function localConfig(values) {
+  return loadConfig({
+    project: /** @type {string|undefined} */ (values.project),
+    apiKey: /** @type {string|undefined} */ (values["api-key"]) ?? "unused",
+  });
+}
+
+/** @param {string[]} argv */
+async function cmdGenerate(argv) {
+  const args = parseGenerateArgs(argv);
+  const { config, client, store } = await context(args);
   installInterruptHandler({ flush: () => store.save() });
 
-  /** @type {import("./runner.js").GenerationSpec[]} */
-  let specs;
-  if (values.spec) {
-    const parsed = JSON.parse(await readSpec(/** @type {string} */ (values.spec)));
-    specs = Array.isArray(parsed) ? parsed : parsed.generations;
-    if (!Array.isArray(specs) || specs.length === 0) {
-      throw new Error('--spec must be a JSON array, or an object with a "generations" array.');
-    }
-  } else {
-    specs = [
-      {
-        title: required(/** @type {string|undefined} */ (values.title), "--title"),
-        prompt: required(/** @type {string|undefined} */ (values.prompt), "--prompt"),
-        reasoning: /** @type {string|undefined} */ (values.reasoning),
-        reference: /** @type {string|undefined} */ (values.reference),
-        seed: values.seed ? Number(values.seed) : undefined,
-      },
-    ];
-  }
+  const specs = args.spec
+    ? coerceSpecs(JSON.parse(await readSpec(args.spec)))
+    : [/** @type {GenerationSpec} */ (args.single)];
 
   const started = Date.now();
   const result = await generateImages({
     config,
     client,
     store,
-    roomId,
+    roomId: args.roomId,
     specs,
-    resolution: /** @type {"1K"|"2K"|"4K"} */ (values.resolution),
-    concurrency: Number(values.concurrency),
-    watch: /** @type {boolean} */ (values.watch),
+    resolution: args.resolution,
+    concurrency: args.concurrency,
+    watch: args.watch,
   });
 
   const elapsed = ((Date.now() - started) / 1000).toFixed(0);
@@ -185,7 +338,13 @@ async function cmdVideo(argv) {
     throw new Error('--kind must be "transform" or "ambient".');
   }
 
-  const { config, client, store } = await context(values);
+  const duration = numberFlag(values.duration, "--duration");
+  const seed = numberFlag(values.seed, "--seed");
+
+  const { config, client, store } = await context({
+    project: /** @type {string|undefined} */ (values.project),
+    apiKey: /** @type {string|undefined} */ (values["api-key"]),
+  });
   installInterruptHandler({ flush: () => store.save() });
   await generateVideo({
     config,
@@ -197,9 +356,9 @@ async function cmdVideo(argv) {
     to: required(/** @type {string|undefined} */ (values.to), "--to"),
     from: /** @type {string|undefined} */ (values.from),
     room: /** @type {string|undefined} */ (values.room),
-    duration: values.duration ? Number(values.duration) : undefined,
+    duration,
     resolution: /** @type {"4k"|"1080p"|"720p"} */ (values.resolution),
-    seed: values.seed ? Number(values.seed) : undefined,
+    seed,
   });
 }
 
@@ -218,7 +377,12 @@ async function cmdAudio(argv) {
     allowNegative: true,
   });
 
-  const { config, client, store } = await context(values);
+  const duration = numberFlag(values.duration, "--duration");
+
+  const { config, client, store } = await context({
+    project: /** @type {string|undefined} */ (values.project),
+    apiKey: /** @type {string|undefined} */ (values["api-key"]),
+  });
   installInterruptHandler({ flush: () => store.save() });
   await generateAudio({
     config,
@@ -226,7 +390,7 @@ async function cmdAudio(argv) {
     store,
     name: required(/** @type {string|undefined} */ (values.name), "--name"),
     prompt: required(/** @type {string|undefined} */ (values.prompt), "--prompt"),
-    duration: values.duration ? Number(values.duration) : undefined,
+    duration,
     loop: /** @type {boolean} */ (values.loop),
   });
 }
@@ -244,19 +408,37 @@ async function cmdFeedback(argv) {
   });
 
   const id = required(/** @type {string|undefined} */ (values.id), "--id");
-  const text = required(/** @type {string|undefined} */ (values.text), "--text");
+  const note = required(/** @type {string|undefined} */ (values.text), "--text");
 
   // Feedback is a pure data.json edit — no credentials needed, so this path
   // deliberately skips the client.
-  const config = loadConfig({
-    project: /** @type {string|undefined} */ (values.project),
-    apiKey: /** @type {string|undefined} */ (values["api-key"]) ?? "unused",
-  });
+  const config = localConfig(values);
   const store = await Store.open(config.dataPath);
   const { room, generation } = store.generation(id);
-  generation.feedback = text;
+  generation.feedback = note;
   await store.save();
-  console.log(`Recorded feedback on ${id} (${room.name}): "${text}"`);
+  console.log(`Recorded feedback on ${id} (${room.name}): "${note}"`);
+}
+
+/** @param {string[]} argv */
+async function cmdBackfillMedia(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      project: { type: "string" },
+      "api-key": { type: "string" },
+      "dry-run": { type: "boolean", default: false },
+    },
+  });
+
+  // Filesystem plus data.json only — nothing is generated, so no credentials.
+  const config = localConfig(values);
+  const store = await Store.open(config.dataPath);
+  await backfillMedia({
+    config,
+    store,
+    dryRun: /** @type {boolean} */ (values["dry-run"]),
+  });
 }
 
 /** @param {string[]} argv */
@@ -266,10 +448,7 @@ async function cmdStatus(argv) {
     options: { project: { type: "string" }, "api-key": { type: "string" } },
   });
 
-  const config = loadConfig({
-    project: /** @type {string|undefined} */ (values.project),
-    apiKey: /** @type {string|undefined} */ (values["api-key"]) ?? "unused",
-  });
+  const config = localConfig(values);
   const store = await Store.open(config.dataPath);
 
   console.log(`${config.dataPath}  (updated ${store.data.lastUpdated || "never"})\n`);
@@ -310,6 +489,8 @@ async function main() {
       return cmdAudio(argv);
     case "feedback":
       return cmdFeedback(argv);
+    case "backfill-media":
+      return cmdBackfillMedia(argv);
     case "status":
       return cmdStatus(argv);
     default:
@@ -317,7 +498,33 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`error: ${describeError(err)}`);
-  process.exitCode = 1;
-});
+/**
+ * Whether this file was run rather than imported.
+ *
+ * `main()` used to be called unconditionally at module scope, so importing this
+ * file for any reason ran the CLI against whatever `process.argv` happened to
+ * be — which is why none of the validation above could be unit-tested. The
+ * realpath comparison is for the `bin` symlink: ESM resolves `import.meta.url`
+ * through symlinks and `process.argv[1]` is the link itself, so the two only
+ * agree once both are resolved.
+ *
+ * @returns {boolean}
+ */
+function isEntryPoint() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const self = fileURLToPath(import.meta.url);
+  if (resolve(entry) === self) return true;
+  try {
+    return realpathSync(entry) === self;
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
+  main().catch((err) => {
+    console.error(`error: ${describeError(err)}`);
+    process.exitCode = 1;
+  });
+}

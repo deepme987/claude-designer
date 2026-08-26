@@ -6,12 +6,13 @@
  * here: there is no delete, IDs come from a counter that only moves forward, and
  * every write stamps the timestamp.
  *
- * Writes are serialized through a promise chain and land via write-temp-then-
- * rename, so a batch of generations finishing at once cannot interleave into a
- * half-written file — the failure mode that loses an afternoon of design work.
+ * Writes are serialized through a promise chain and land via write-temp-fsync-
+ * then-rename, so a batch of generations finishing at once cannot interleave
+ * into a half-written file — the failure mode that loses an afternoon of design
+ * work.
  */
 
-import { readFile, writeFile, rename } from "node:fs/promises";
+import { open, readFile, rename, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -95,7 +96,7 @@ export class Store {
   constructor(path, data) {
     this.path = path;
     this.data = data;
-    /** @type {Promise<unknown>} Serializes concurrent writes. */
+    /** @type {Promise<void>} Serializes concurrent writes. Never rejects. */
     this.writeChain = Promise.resolve();
   }
 
@@ -221,15 +222,51 @@ export class Store {
   /**
    * Persist. Concurrent callers queue behind each other, and the file is only
    * ever replaced atomically.
+   *
+   * Three things this has to get right, all of them learned the hard way:
+   *
+   *   - The write is fsynced before the rename. Rename alone is atomic against
+   *     a concurrent reader but says nothing about durability, so a power loss
+   *     between the two could leave a zero-length data.json.
+   *   - The temp file is removed if anything fails, rather than accumulating
+   *     `data.json.<uuid>.tmp` litter in the project directory.
+   *   - A failed write is reported to its own caller but does not poison the
+   *     chain. Plain `writeChain = writeChain.then(fn)` meant one transient
+   *     ENOSPC left a rejected promise in place, so every later `save()` did
+   *     `rejected.then(fn)` — `fn` never ran again and each call re-reported
+   *     the original stale error. A batch would keep printing ✓ while the
+   *     process was silently read-only for the rest of its life.
+   *
    * @returns {Promise<void>}
    */
   save() {
-    this.writeChain = this.writeChain.then(async () => {
+    const run = async () => {
       this.data.lastUpdated = new Date().toISOString();
+      const body = JSON.stringify(this.data, null, 2) + "\n";
       const temp = `${this.path}.${randomUUID()}.tmp`;
-      await writeFile(temp, JSON.stringify(this.data, null, 2) + "\n", "utf-8");
-      await rename(temp, this.path);
-    });
-    return /** @type {Promise<void>} */ (this.writeChain);
+      /** @type {import("node:fs/promises").FileHandle|undefined} */
+      let handle;
+      try {
+        handle = await open(temp, "w");
+        await handle.writeFile(body, "utf-8");
+        await handle.sync();
+        await handle.close();
+        handle = undefined;
+        await rename(temp, this.path);
+      } catch (err) {
+        if (handle) await handle.close().catch(() => {});
+        await unlink(temp).catch(() => {});
+        throw err;
+      }
+    };
+
+    // Chain for ordering, but with a recovering continuation so the next write
+    // runs whether or not this one did.
+    const result = this.writeChain.then(run, run);
+    this.writeChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 }
