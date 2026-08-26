@@ -238,17 +238,29 @@ details > summary:hover { color: var(--ink); }
 
 /* ---- lightbox ----------------------------------------------------------- */
 
-.lb-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(24, 20, 16, 0.93); display: flex; flex-direction: column; }
-.lb-bar { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 1rem; color: #f2ede6; }
+/* Opaque: at 0.93 the page behind bled through the bar and the two sets of text
+   overlapped. There is nothing worth seeing behind a viewer. */
+/* Grid, not flex: `grid-template-rows: auto 1fr auto` gives the stage a DEFINITE
+   height, which is what lets `max-height: 100%` on the image resolve at all.
+   Under flex the stage was content-sized, so a tall image overflowed the viewport
+   and took the before/after labels below the fold with it. */
+.lb-backdrop {
+  position: fixed; inset: 0; z-index: 50; background: #16130f;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.lb-bar { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 1rem; color: #f2ede6; background: #16130f; position: relative; z-index: 1; }
 .lb-title { font-family: var(--serif); font-size: 1rem; margin: 0; }
 .lb-pos { font-size: 0.75rem; color: rgba(242, 237, 230, 0.75); font-variant-numeric: tabular-nums; }
 .lb-bar .spacer { margin-left: auto; }
 .lb-btn { border: 1px solid rgba(242, 237, 230, 0.3); background: transparent; color: #f2ede6; border-radius: var(--r-sm); padding: 0.3rem 0.65rem; cursor: pointer; font-size: 0.8rem; }
 .lb-btn[aria-pressed="true"] { background: #f2ede6; color: #1c1814; }
-.lb-stage { flex: 1; display: grid; place-items: center; padding: 0 1rem 1rem; min-height: 0; }
-.lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.lb-btn kbd { margin-left: 0.35rem; padding: 0.05rem 0.3rem; border: 1px solid currentColor; border-radius: 3px; font-family: var(--mono); font-size: 0.68em; opacity: 0.65; }
+/* min-height:0 lets the flex child actually shrink, and overflow:hidden keeps a
+   tall image from pushing the footer off-screen instead of scaling down. */
+.lb-stage { display: grid; place-items: center; padding: 0 1rem 1rem; min-height: 0; min-width: 0; overflow: hidden; position: relative; }
+.lb-stage > img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }
 
-.lb-foot { padding: 0.6rem 1rem 1rem; color: rgba(242, 237, 230, 0.8); font-size: 0.82rem; max-width: 70ch; margin: 0 auto; width: 100%; }
+.lb-foot { padding: 0.6rem 1rem 1rem; overflow-y: auto; max-height: 30vh; color: rgba(242, 237, 230, 0.8); font-size: 0.82rem; max-width: 70ch; margin: 0 auto; width: 100%; }
 .lb-foot .said { color: rgba(242, 237, 230, 0.9); border-left-color: rgba(242, 237, 230, 0.5); }
 
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); border: 0; background: rgba(0,0,0,0.35); color: #fff; width: 44px; height: 64px; cursor: pointer; font-size: 1.3rem; }
@@ -258,10 +270,19 @@ details > summary:hover { color: var(--ink); }
 
 /* Drag-to-reveal comparison. Ported from the portfolio page — it reads far
    better than the side-by-side panes it replaces. */
-.compare { position: relative; width: 100%; height: 100%; display: grid; place-items: center; touch-action: none; }
-.compare-inner { position: relative; max-width: 100%; max-height: 100%; }
-.compare img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-.compare .after { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The before image defines the box; the after image is laid over it at exactly
+   the same size, so the reveal line means the same thing on both. Sizing the
+   inner box off a percentage of an auto-height parent was what let a tall image
+   overflow and clip the labels. */
+.compare { position: relative; width: 100%; height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; touch-action: none; }
+/* The box takes the stage's full (definite) height and the BEFORE image sizes to
+   it, so the box ends up exactly the image's shape. Everything else — the after
+   overlay, the reveal line, the labels, the handle — is positioned against that
+   box, which is why they all agree. A percentage max-height here would resolve
+   against an auto-height parent and silently do nothing. */
+.compare-inner { position: relative; display: flex; height: 100%; max-width: 100%; line-height: 0; }
+.compare-inner > img:first-child { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; }
+.compare .after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
 .compare-handle {
   position: absolute; top: 0; bottom: 0; width: 2px; background: #fff;
   cursor: ew-resize; border: 0; padding: 0; transform: translateX(-1px);
@@ -272,6 +293,6 @@ details > summary:hover { color: var(--ink); }
   border-radius: 50%; background: #fff;
   box-shadow: 0 2px 8px rgba(0,0,0,0.4);
 }
-.compare-label { position: absolute; bottom: 0.6rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(0,0,0,0.6); color: #fff; font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.compare-label { position: absolute; bottom: 0.6rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: rgba(0,0,0,0.72); color: #fff; font-size: 0.7rem; line-height: 1.6; letter-spacing: 0.04em; text-transform: uppercase; pointer-events: none; }
 .compare-label.l { left: 0.6rem; }
 .compare-label.r { right: 0.6rem; }
