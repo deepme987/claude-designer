@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { html } from "../html.js";
 import { api, fileUrl } from "../api.js";
+import { DisclaimerFooter } from "../chrome.js";
 
 export function Projects() {
   const [projects, setProjects] = useState(/** @type {any[]|null} */ (null));
@@ -46,6 +47,13 @@ export function Projects() {
 
   return html`
     <main class="narrow">
+      <div class="page-head">
+        <div>
+          <h1>Your projects</h1>
+          <p class="step-hint">One project per home or space. Add a photo for each room inside it.</p>
+        </div>
+      </div>
+
       <form class="new-project" onSubmit=${create}>
         <label class="visually-hidden" for="pname">Project name</label>
         <input
@@ -95,6 +103,7 @@ export function Projects() {
                 </li>`,
               )}
             </ul>`}
+      <${DisclaimerFooter} />
     </main>
   `;
 }

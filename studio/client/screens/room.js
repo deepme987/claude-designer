@@ -10,6 +10,7 @@ import { useMemo, useState } from "preact/hooks";
 import { html } from "../html.js";
 import { api, fileUrl } from "../api.js";
 import { Compare } from "../compare.js";
+import { CostNote, DisclaimerFooter } from "../chrome.js";
 
 /**
  * @param {{
@@ -34,6 +35,11 @@ export function RoomScreen({ project, room, directions, onBack, onChanged, refre
     [project.options, room.id],
   );
   const generating = options.filter((/** @type {any} */ o) => o.status === "generating").length;
+  const settled = options.filter((/** @type {any} */ o) => o.status === "completed");
+  // The "what now" guidance appears once there is something to judge and
+  // disappears the moment the user judges anything — it is scaffolding, not
+  // permanent furniture.
+  const anyVerdict = settled.some((/** @type {any} */ o) => project.reactions[o.id]?.verdict);
 
   async function generate(/** @type {any} */ spec) {
     setBusy(true);
@@ -118,6 +124,16 @@ export function RoomScreen({ project, room, directions, onBack, onChanged, refre
             account. They appear as they finish — this takes about a minute each.
           </p>`}
 
+          ${settled.length > 0 && !anyVerdict &&
+          html`<div class="guide">
+            <strong>What now</strong>
+            <ol>
+              <li><strong>Keep</strong> anything you'd live with. <strong>Pass</strong> the rest — passed designs stay, just dimmed.</li>
+              <li>Click a design to see it full size, and drag to compare it against your actual room.</li>
+              <li><strong>Refine</strong> a good one to change a single thing without losing the rest.</li>
+            </ol>
+          </div>`}
+
           ${options.length === 0 && generating === 0
             ? html`<div class="empty">
                 <h2>No designs yet</h2>
@@ -140,6 +156,8 @@ export function RoomScreen({ project, room, directions, onBack, onChanged, refre
         </section>
       </div>
 
+      <${DisclaimerFooter} />
+
       ${zoom &&
       html`<${Zoom}
         projectId=${project.id}
@@ -156,11 +174,15 @@ function DirectionPicker({ directions, picked, note, busy, onToggle, onNote, onG
   return html`
     <div class="picker">
       <div class="picker-head">
-        <h2>Generate</h2>
+        <h2>Generate designs</h2>
         <span class="card-meta">
           ${picked.length === 0 ? "four assorted directions" : `${picked.length} selected`}
         </span>
       </div>
+      <p class="step-hint">
+        Pick the directions you're curious about, or take the four assorted ones — it's usually
+        faster to react to something than to decide up front.
+      </p>
       <div class="chips">
         ${directions.map(
           (/** @type {any} */ d) => html`<button
@@ -184,6 +206,7 @@ function DirectionPicker({ directions, picked, note, busy, onToggle, onNote, onG
       <button class="primary" onClick=${onGenerate} disabled=${busy}>
         ${busy ? "Starting…" : picked.length ? `Generate ${picked.length}` : "Generate 4"}
       </button>
+      <${CostNote} count=${picked.length || 4} />
     </div>
   `;
 }
@@ -198,7 +221,8 @@ function RefinePanel({ option, busy, onCancel, onSubmit }) {
         <button class="linkish" onClick=${onCancel}>Cancel</button>
       </div>
       <p class="card-meta">
-        Starts from this design rather than your photo, so everything you liked stays put.
+        Starts from this design rather than your photo, so everything you liked stays put. Change
+        one thing at a time — “swap the rug for jute” lands better than a list.
       </p>
       <input
         class="steer"
@@ -213,6 +237,7 @@ function RefinePanel({ option, busy, onCancel, onSubmit }) {
       <button class="primary" disabled=${busy || !change.trim()} onClick=${() => onSubmit(change.trim())}>
         ${busy ? "Starting…" : "Refine"}
       </button>
+      <${CostNote} count=${1} />
     </div>
   `;
 }

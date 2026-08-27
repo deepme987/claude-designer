@@ -25,12 +25,19 @@ main.wide { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; wid
 
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
 .page-head h1 { font-family: var(--serif); font-size: 1.7rem; margin: 0.2rem 0 0; letter-spacing: -0.02em; }
+.guide em { font-style: normal; font-weight: 600; color: var(--ink); }
 
 /* ---- gate --------------------------------------------------------------- */
 
 .gate { min-height: 100vh; display: grid; place-items: center; padding: 2rem 1.25rem; }
 .gate-card { width: 100%; max-width: 440px; }
-.gate-card h1 { font-family: var(--serif); font-size: 2rem; margin: 0 0 0.5rem; letter-spacing: -0.03em; }
+.gate-title { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
+.gate-card h1 { font-family: var(--serif); font-size: 2rem; margin: 0; letter-spacing: -0.03em; }
+.gate-card code {
+  font-family: var(--mono); font-size: 0.85em; background: var(--surface-2);
+  padding: 0.05rem 0.3rem; border-radius: 4px; white-space: nowrap;
+}
+.gate .disclaimer { margin-top: 2rem; border-top: 0; }
 .gate-card label { display: block; font-size: 0.8rem; font-weight: 600; margin: 1.2rem 0 0.35rem; }
 .gate-card input {
   width: 100%; padding: 0.6rem 0.75rem; font: inherit; font-size: 0.9rem;
@@ -128,3 +135,39 @@ main.wide { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; wid
 .settings .primary { justify-self: start; }
 
 .card-pending small { max-width: 90%; text-align: center; line-height: 1.35; }
+
+/* ---- attribution --------------------------------------------------------- */
+
+.badge-exp {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.1rem 0.5rem; border-radius: 999px;
+  border: 1px solid #e5c98a; background: #fdf6e5; color: #8a6a1f;
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  white-space: nowrap;
+}
+.badge-exp::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #d9a832; }
+
+.disclaimer {
+  border-top: 1px solid var(--line);
+  margin-top: 3rem; padding: 1.25rem 1.25rem 2.5rem;
+  color: var(--ink-3); font-size: 0.76rem; line-height: 1.6;
+  max-width: 720px; margin-inline: auto; text-align: center;
+}
+.disclaimer p { margin: 0 0 0.35rem; }
+.disclaimer strong { color: var(--ink-2); font-weight: 600; }
+.disclaimer a { color: var(--ink-2); }
+.disclaimer-links { font-size: 0.72rem; }
+
+.cost-note { margin: 0.5rem 0 0; font-size: 0.74rem; color: var(--ink-3); }
+
+/* ---- guidance ------------------------------------------------------------ */
+
+.guide {
+  display: grid; gap: 0.3rem; padding: 0.8rem 0.95rem; margin-bottom: 1.25rem;
+  border-radius: var(--r-sm); background: var(--accent-soft);
+  font-size: 0.83rem; color: var(--ink-2);
+}
+.guide strong { color: var(--ink); font-weight: 600; }
+.guide ol { margin: 0.2rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.15rem; }
+
+.step-hint { font-size: 0.8rem; color: var(--ink-3); margin: 0.3rem 0 0; }

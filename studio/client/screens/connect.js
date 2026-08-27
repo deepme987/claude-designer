@@ -10,6 +10,7 @@
 import { useState } from "preact/hooks";
 import { html } from "../html.js";
 import { api } from "../api.js";
+import { DisclaimerFooter, ExperimentalBadge } from "../chrome.js";
 
 /** @param {{onConnected: (session: any) => void}} props */
 export function Connect({ onConnected }) {
@@ -33,10 +34,23 @@ export function Connect({ onConnected }) {
   return html`
     <div class="gate">
       <div class="gate-card">
-        <h1>Claude Designer</h1>
+        <div class="gate-title">
+          <h1>Claude Designer</h1>
+          <${ExperimentalBadge} />
+        </div>
         <p class="lede">
-          Photograph a room. Get it redesigned eight different ways, on your own Comfy account.
+          Photograph a room. Get it redesigned eight different ways, keep the ones you like, and
+          ask for changes until it's right.
         </p>
+
+        <div class="guide">
+          <strong>Before you start</strong>
+          <ol>
+            <li>You'll need a Comfy Cloud account <em>with an active subscription</em> — without one, Comfy won't run anything.</li>
+            <li>Designs are generated on your account and spend your credits. Roughly one per design.</li>
+            <li>Your key stays on this machine. It's never sent to a browser and never written to disk.</li>
+          </ol>
+        </div>
 
         <form onSubmit=${submit}>
           <label for="key">Comfy API key</label>
@@ -50,8 +64,9 @@ export function Connect({ onConnected }) {
             onInput=${(/** @type {any} */ e) => setKey(e.currentTarget.value)}
           />
           <p class="hint">
-            From <a href="https://cloud.comfy.org" target="_blank" rel="noreferrer">cloud.comfy.org</a>.
-            Held in this server's memory only — never written to disk, never sent to the browser again.
+            Create one at${" "}
+            <a href="https://cloud.comfy.org" target="_blank" rel="noreferrer">cloud.comfy.org</a>${" "}
+            → Settings → API Keys. It starts with ${" "}<code>comfyui-</code>.
           </p>
           <button type="submit" class="primary" disabled=${busy || !key.trim()}>
             ${busy ? "Checking…" : "Connect"}
@@ -59,6 +74,7 @@ export function Connect({ onConnected }) {
           ${error && html`<p class="error">${error}</p>`}
         </form>
       </div>
+      <${DisclaimerFooter} />
     </div>
   `;
 }

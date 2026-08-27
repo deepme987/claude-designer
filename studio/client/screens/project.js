@@ -8,6 +8,7 @@
 import { useState } from "preact/hooks";
 import { html } from "../html.js";
 import { api, fileUrl } from "../api.js";
+import { DisclaimerFooter } from "../chrome.js";
 import { useProject } from "../designer.js";
 import { RoomScreen } from "./room.js";
 
@@ -65,9 +66,14 @@ export function ProjectScreen({ projectId, directions }) {
       </div>
 
       ${project.rooms.length === 0 &&
-      html`<div class="empty">
-        <h2>Add a room</h2>
-        <p>Stand in the doorway and photograph the whole room. Don't tidy first — the mess is data.</p>
+      html`<div class="guide">
+        <strong>Taking a good photo</strong>
+        <ol>
+          <li>Stand in the doorway and get the whole room in frame.</li>
+          <li>Include the windows — the light in the photo becomes the light in the design.</li>
+          <li>Don't tidy up first. Clutter gets removed automatically; hiding it just hides the room.</li>
+          <li>One photo per room. Name the file after the room and it'll be labelled for you.</li>
+        </ol>
       </div>`}
 
       <label class="dropzone">
@@ -80,13 +86,14 @@ export function ProjectScreen({ projectId, directions }) {
             e.currentTarget.value = "";
           }}
         />
-        <span>${uploading ? "Uploading…" : "Add room photos"}</span>
-        <small>JPEG, PNG or WebP, up to 25MB each. One photo per room.</small>
+        <span>${uploading ? "Uploading…" : project.rooms.length ? "Add another room" : "Choose room photos"}</span>
+        <small>JPEG, PNG or WebP, up to 25MB each. Pick several at once if you like.</small>
       </label>
       ${uploadError && html`<p class="error">${uploadError}</p>`}
 
       ${project.rooms.length > 0 &&
-      html`<ul class="room-list">
+      html`<p class="step-hint">Open a room to generate designs for it.</p>
+      <ul class="room-list">
         ${project.rooms.map((/** @type {any} */ r) => {
           const done = project.options.filter(
             (/** @type {any} */ o) => o.roomId === r.id && o.status === "completed",
@@ -108,6 +115,7 @@ export function ProjectScreen({ projectId, directions }) {
           </li>`;
         })}
       </ul>`}
+      <${DisclaimerFooter} />
     </main>
   `;
 }

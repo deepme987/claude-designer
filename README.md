@@ -1,7 +1,14 @@
 # Claude Designer
 
+**A Comfy Vibe — a side project built on Comfy Cloud. Not an official Comfy
+product, and not maintained by Comfy Org.**
+
 Photograph a room. Get it redesigned eight different ways, on your own Comfy
 account. Keep what works, refine it, move to the next room.
+
+It runs on your own Comfy account and spends your own credits. Everything stays
+on your machine. Rough edges are part of it — and questions about this app are
+not Comfy's to answer.
 
 ```bash
 npm install

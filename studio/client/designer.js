@@ -11,6 +11,7 @@ import { render } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { api } from "./api.js";
+import { ExperimentalBadge } from "./chrome.js";
 import { Connect } from "./screens/connect.js";
 import { Projects } from "./screens/projects.js";
 import { ProjectScreen } from "./screens/project.js";
@@ -49,8 +50,11 @@ function App() {
     <div class="app">
       <header class="topbar">
         <a class="brand" href="#/">Claude Designer</a>
+        <${ExperimentalBadge} />
         <div class="topbar-right">
-          <span class="card-meta">${session.workspace}</span>
+          <span class="card-meta" title="The Comfy account designs are generated on">
+            ${session.workspace}
+          </span>
           <button
             class="linkish"
             onClick=${async () => {
