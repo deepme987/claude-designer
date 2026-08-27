@@ -44,6 +44,9 @@ export const api = {
   generate: (/** @type {string} */ id, /** @type {string} */ roomId, /** @type {any} */ spec) =>
     request(`/api/projects/${id}/rooms/${roomId}/rounds`, { method: "POST", json: spec }),
 
+  setTarget: (/** @type {string} */ id, /** @type {any} */ target) =>
+    request(`/api/projects/${id}/target`, { method: "PUT", json: target }),
+
   react: (/** @type {string} */ id, /** @type {string} */ optionId, /** @type {any} */ patch) =>
     request(`/api/projects/${id}/reactions/${optionId}`, { method: "PUT", json: patch }),
 };

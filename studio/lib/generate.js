@@ -26,9 +26,97 @@ const SEED_MAX = 2_147_483_647;
 /** How long a single image is allowed to take before we give up on it. */
 const IMAGE_TIMEOUT_MS = 5 * 60_000;
 
-/** @param {string} apiKey */
-export function createComfy(apiKey) {
-  return new Comfy({ apiKey, clientInfo: "claude-designer-studio" });
+/** Where a project's work runs. Comfy Cloud unless told otherwise. */
+export const DEPLOYMENT_HOST = "run.comfy.app";
+
+/**
+ * Resolve a project's target to a base URL.
+ *
+ * A dev-platform deployment is the same API v2 contract on a different host, so
+ * it is a base URL and nothing else — no second code path, no second client.
+ *
+ * @param {{kind: "cloud"} | {kind: "deployment", id: string} | undefined | null} target
+ * @returns {string|undefined} undefined means the SDK's own Comfy Cloud default
+ */
+export function baseUrlFor(target) {
+  if (!target || target.kind === "cloud") return undefined;
+  return `https://${target.id}.${DEPLOYMENT_HOST}`;
+}
+
+/**
+ * @param {string} apiKey
+ * @param {string} [baseUrl] omit for Comfy Cloud
+ */
+export function createComfy(apiKey, baseUrl) {
+  const options = { apiKey, clientInfo: "claude-designer-studio" };
+  // The positional form targets a specific deployment. Deliberately not the
+  // COMFY_BASE_URL env var the SDK also honours: that is process-global, and a
+  // server handling two projects on two targets would race itself.
+  return baseUrl ? new Comfy(baseUrl, options) : new Comfy(options);
+}
+
+/**
+ * Confirm a deployment exists and accepts this key, before a project is pointed
+ * at it. Reading a job id that cannot exist is the cheapest authenticated call
+ * the v2 contract has: 404 means we got through, 401/403 means we did not, and a
+ * DNS failure means the id is wrong.
+ *
+ * @param {string} apiKey
+ * @param {string} deploymentId
+ * @returns {Promise<{ok: true} | {ok: false, error: string}>}
+ */
+export async function verifyDeployment(apiKey, deploymentId) {
+  const id = String(deploymentId ?? "").trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{2,63}$/.test(id)) {
+    return { ok: false, error: "That does not look like a deployment id." };
+  }
+  // `*.run.comfy.app` is a wildcard, so a wrong id resolves and answers 404 like
+  // any other. What separates them is the message: platform-gateway resolves the
+  // deployment before the job, so "deployment not found" means the id is bad and
+  // "job not found" means it is good.
+  const url = `https://${id}.${DEPLOYMENT_HOST}/api/v2/jobs/00000000-0000-0000-0000-000000000000`;
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, error: "That deployment did not accept your key." };
+    }
+    if (res.status === 404) {
+      const message = await errorMessage(res);
+      // The gateway returns the same 404 for "no such deployment" and "not in
+      // your workspace" on purpose, so nobody can probe for other people's
+      // deployments. The wording has to cover both.
+      if (/deployment not found/i.test(message)) {
+        return {
+          ok: false,
+          error: `No deployment “${id}” on your account. Check the id, and that it belongs to the same workspace as your key.`,
+        };
+      }
+      return { ok: true }; // reached the deployment; the probe job simply is not there
+    }
+    if (res.ok) return { ok: true };
+    return { ok: false, error: `The deployment answered ${res.status}.` };
+  } catch (err) {
+    const message = /** @type {Error} */ (err).message;
+    return {
+      ok: false,
+      error: /fetch failed|ENOTFOUND|getaddrinfo/i.test(message)
+        ? `Could not reach “${id}” — check the id on platform.comfy.org.`
+        : `Could not reach that deployment: ${message}`,
+    };
+  }
+}
+
+/** The gateway's error envelope is {error:{code,message}}; fall back to raw text. */
+async function errorMessage(/** @type {Response} */ res) {
+  try {
+    const body = await res.json();
+    return String(body?.error?.message ?? body?.message ?? "");
+  } catch {
+    return "";
+  }
 }
 
 /**

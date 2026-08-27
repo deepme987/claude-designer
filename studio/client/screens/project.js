@@ -102,6 +102,8 @@ export function ProjectScreen({ projectId, roomId, directions }) {
       </label>
       ${uploadError && html`<p class="error">${uploadError}</p>`}
 
+      <${TargetPicker} project=${project} onChanged=${setProject} />
+
       ${project.rooms.length > 0 &&
       html`<p class="step-hint">Open a room to generate designs for it.</p>
       <ul class="room-list">
@@ -138,6 +140,91 @@ export function ProjectScreen({ projectId, roomId, directions }) {
       </ul>`}
       <${DisclaimerFooter} />
     </main>
+  `;
+}
+
+/**
+ * Where this project's work runs.
+ *
+ * Comfy Cloud is the default and what almost everyone wants. A dev-platform
+ * deployment is the same API on a different host — worth pointing at when you
+ * have built one with your own models or nodes, since Comfy Cloud only offers
+ * the partner models this app's directions are written against.
+ *
+ * The billing line is not a detail. On Comfy Cloud the caller's key identifies
+ * the workspace that pays. On a deployment, platform-gateway gates spend on the
+ * DEPLOYMENT's workspace — so whoever owns it pays, whoever runs it. That is
+ * fine when they are the same person and a surprise when they are not.
+ *
+ * @param {{project: any, onChanged: (p: any) => void}} props
+ */
+function TargetPicker({ project, onChanged }) {
+  const target = project.target ?? { kind: "cloud" };
+  const [open, setOpen] = useState(false);
+  const [id, setId] = useState(target.kind === "deployment" ? target.id : "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(/** @type {string|null} */ (null));
+
+  async function save(/** @type {any} */ next) {
+    setBusy(true);
+    setError(null);
+    try {
+      const { project: updated } = await api.setTarget(project.id, next);
+      onChanged(updated);
+      setOpen(false);
+    } catch (err) {
+      setError(/** @type {Error} */ (err).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return html`
+    <div class="target">
+      <span class="card-meta">
+        Running on${" "}
+        <strong>
+          ${target.kind === "deployment" ? `deployment ${target.id}` : "Comfy Cloud"}
+        </strong>
+      </span>
+      <button class="linkish" onClick=${() => setOpen((v) => !v)}>${open ? "Cancel" : "Change"}</button>
+
+      ${open &&
+      html`<div class="target-form">
+        <p class="step-hint">
+          Comfy Cloud is the default. Point this at one of your own dev-platform deployments to use
+          your own models or nodes instead.
+        </p>
+        <form
+          class="key-row"
+          onSubmit=${(/** @type {any} */ e) => {
+            e.preventDefault();
+            if (!busy && id.trim()) save({ kind: "deployment", id: id.trim() });
+          }}
+        >
+          <input
+            value=${id}
+            placeholder="dep-1234abcd-…"
+            onInput=${(/** @type {any} */ e) => setId(e.currentTarget.value)}
+          />
+          <button class="primary" type="submit" disabled=${busy || !id.trim()}>
+            ${busy ? "Checking…" : "Use it"}
+          </button>
+        </form>
+        <p class="step-hint">
+          Find the id on${" "}
+          <a href="https://platform.comfy.org/profile/deployments" target="_blank" rel="noreferrer">
+            platform.comfy.org → Deployments
+          </a>. Designs run there instead, and
+          <strong>the deployment's owner pays</strong> — not whoever is using this app.
+        </p>
+        ${target.kind === "deployment" &&
+        html`<button class="linkish" onClick=${() => save({ kind: "cloud" })}>
+          Go back to Comfy Cloud
+        </button>`}
+        ${error && html`<p class="error">${error}</p>`}
+      </div>`}
+    </div>
   `;
 }
 

@@ -21,7 +21,15 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BadRequest, NotFound, ProjectStore, allocateOptionIds, nextRound } from "./projects.js";
-import { createComfy, describeFailure, randomSeed, runRound, verifyKey } from "./generate.js";
+import {
+  baseUrlFor,
+  createComfy,
+  describeFailure,
+  randomSeed,
+  runRound,
+  verifyDeployment,
+  verifyKey,
+} from "./generate.js";
 import { DIRECTIONS, composePrompt, composeRefinement, directionById, spread } from "./styles.js";
 import { isLocalHost } from "./server.js";
 
@@ -160,6 +168,29 @@ export function createAppServer({ store, apiKey: initialKey }) {
       // A round of options for one room.
       if (segments[3] === "rooms" && segments[4] && segments[5] === "rounds" && method === "POST") {
         return startRound(req, res, id, segments[4]);
+      }
+
+      if (segments[3] === "target" && method === "PUT") {
+        if (!apiKey) throw new BadRequest("Connect a Comfy account first.");
+        const body = await readJson(req);
+        const kind = body?.kind === "deployment" ? "deployment" : "cloud";
+
+        /** @type {{kind: "cloud"} | {kind: "deployment", id: string}} */
+        let target = { kind: "cloud" };
+        if (kind === "deployment") {
+          const deploymentId = String(body.id ?? "").trim();
+          // Verified before it is stored: a project pointed at a deployment that
+          // does not answer would fail at generation, a minute later, with an
+          // error about the wrong thing.
+          const check = await verifyDeployment(apiKey, deploymentId);
+          if (!check.ok) return json(res, 400, { error: check.error });
+          target = { kind: "deployment", id: deploymentId };
+        }
+
+        const { project } = await store.update(id, (p) => {
+          p.target = target;
+        });
+        return json(res, 200, { project });
       }
 
       if (segments[3] === "reactions" && segments[4] && method === "PUT") {
@@ -330,7 +361,7 @@ export function createAppServer({ store, apiKey: initialKey }) {
     // written as it settles. The browser polls the project to watch them land.
     void (async () => {
       try {
-        const client = createComfy(apiKey);
+        const client = createComfy(apiKey, baseUrlFor(project.target));
         const reference = refineFrom?.image
           ? store.pathIn(id, refineFrom.image)
           : store.pathIn(id, room.photo);

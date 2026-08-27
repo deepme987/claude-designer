@@ -169,6 +169,57 @@ test.describe("the room flow", () => {
     await expect(page.locator(".crumb-count")).toHaveText("Room 1 of 1");
   });
 
+  // Where a project runs. Only the offline branches are exercised here: a
+  // deployment id that cannot be one is rejected without a request, so this
+  // suite still needs no credentials and no network. The branches that do reach
+  // platform-gateway are unit-tested against its actual 404 envelopes.
+  test.describe("where a project runs", () => {
+    test("says Comfy Cloud by default, and does not hide who pays on a deployment", async ({
+      page,
+      request,
+    }) => {
+      const id = await seed(request);
+      await page.goto(`/#/project/${id}`);
+      await expect(page.locator(".target")).toContainText("Comfy Cloud");
+
+      await page.click(".target button");
+      await expect(page.locator(".target-form")).toContainText("the deployment's owner pays");
+    });
+
+    test("takes the id from the Enter key, not just the button", async ({ page, request }) => {
+      const id = await seed(request);
+      await page.goto(`/#/project/${id}`);
+      await page.click(".target button");
+      await page.locator(".target-form input").fill("no spaces allowed?");
+      await page.locator(".target-form input").press("Enter");
+      await expect(page.locator(".target-form .error")).toContainText("deployment id");
+    });
+
+    test("keeps the project on Comfy Cloud when the id is refused", async ({ page, request }) => {
+      const id = await seed(request);
+      await page.goto(`/#/project/${id}`);
+      await page.click(".target button");
+      await page.locator(".target-form input").fill("x");
+      await page.click(".target-form button.primary");
+      await expect(page.locator(".target-form .error")).toBeVisible();
+      // The form stays open on the bad value rather than closing over it.
+      await expect(page.locator(".target-form input")).toHaveValue("x");
+      await expect(page.locator(".target")).toContainText("Comfy Cloud");
+
+      await page.reload();
+      await expect(page.locator(".target")).toContainText("Comfy Cloud");
+    });
+
+    test("offers no submit until something is typed", async ({ page, request }) => {
+      const id = await seed(request);
+      await page.goto(`/#/project/${id}`);
+      await page.click(".target button");
+      await expect(page.locator(".target-form button.primary")).toBeDisabled();
+      await page.locator(".target-form input").fill("dep-abc");
+      await expect(page.locator(".target-form button.primary")).toBeEnabled();
+    });
+  });
+
   test("states the cost before the button that spends it", async ({ page, request }) => {
     const id = await seed(request);
     await page.goto(`/#/project/${id}/room/living`);

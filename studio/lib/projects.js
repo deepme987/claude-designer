@@ -22,7 +22,8 @@ import { join } from "node:path";
 /** @typedef {{id: string, name: string, roomType: string, photo: string, keep: string, avoid: string, createdAt: string}} Room */
 /** @typedef {{id: string, roomId: string, directionId: string, directionName: string, title: string, prompt: string, seed: number, status: "generating"|"completed"|"failed", image: string|null, error?: string, parentId?: string, round: number, createdAt: string}} Option */
 /** @typedef {{verdict?: "favorite"|"pass", note?: string, updatedAt: string}} Reaction */
-/** @typedef {{id: string, name: string, createdAt: string, updatedAt: string, rooms: Room[], options: Option[], reactions: Record<string, Reaction>}} Project */
+/** @typedef {{kind: "cloud"} | {kind: "deployment", id: string}} Target */
+/** @typedef {{id: string, name: string, createdAt: string, updatedAt: string, target?: Target, rooms: Room[], options: Option[], reactions: Record<string, Reaction>}} Project */
 
 export const DEFAULT_ROOT = join(homedir(), ".claude-designer", "projects");
 
@@ -93,6 +94,9 @@ export class ProjectStore {
     // file cannot crash a render.
     return {
       ...parsed,
+      // Absent means Comfy Cloud — projects created before targets existed, and
+      // every project that never changed it.
+      target: parsed.target?.kind === "deployment" && parsed.target.id ? parsed.target : { kind: "cloud" },
       rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
       options: Array.isArray(parsed.options) ? parsed.options : [],
       reactions: parsed.reactions && typeof parsed.reactions === "object" ? parsed.reactions : {},

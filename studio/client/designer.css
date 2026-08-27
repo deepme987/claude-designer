@@ -275,3 +275,14 @@ main.wide { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; wid
   margin: 0.5rem 0 0; padding: 0.6rem 0.75rem; border-radius: var(--r-sm);
   background: var(--surface-2); font-size: 0.8rem; color: var(--ink-2); line-height: 1.55;
 }
+
+/* ---- where a project runs -------------------------------------------------- */
+
+.target {
+  display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+  padding: 0.55rem 0.85rem; margin-bottom: 1.25rem;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+}
+.target > .card-meta { margin: 0; }
+.target strong { color: var(--ink); font-weight: 600; }
+.target-form { flex-basis: 100%; display: grid; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }

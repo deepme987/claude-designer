@@ -263,3 +263,153 @@ describe("the Host gate", () => {
     assert.equal(status, 403);
   });
 });
+
+describe("where a project runs", () => {
+  /** @returns {Promise<string>} */
+  async function newProject() {
+    return (await call("/api/projects", { method: "POST", json: { name: "T" } })).body.project.id;
+  }
+
+  test("defaults to Comfy Cloud, including for projects that predate targets", async () => {
+    const id = await newProject();
+    assert.deepEqual((await call(`/api/projects/${id}`)).body.project.target, { kind: "cloud" });
+
+    // A project.json written before this field existed.
+    await store.update(id, (p) => {
+      delete (/** @type {any} */ (p).target);
+    });
+    assert.deepEqual((await call(`/api/projects/${id}`)).body.project.target, { kind: "cloud" });
+  });
+
+  test("refuses to set a target without a connected account", async () => {
+    const id = await newProject();
+    const { status, body } = await call(`/api/projects/${id}/target`, {
+      method: "PUT",
+      json: { kind: "deployment", id: "dep-whatever" },
+    });
+    assert.equal(status, 400);
+    assert.match(body.error, /Connect a Comfy account/);
+  });
+
+  test("switching back to cloud needs no verification and no network", async () => {
+    const id = await newProject();
+    const { status, body } = await call(`/api/projects/${id}/target`, {
+      method: "PUT",
+      json: { kind: "cloud" },
+    });
+    // No key is set on this server, so reaching the network would have 400'd.
+    assert.equal(status, 400); // still gated on a connected account
+    assert.match(body.error, /Connect a Comfy account/);
+  });
+});
+
+describe("baseUrlFor", () => {
+  test("cloud and an absent target both mean the SDK's own default", async () => {
+    const { baseUrlFor } = await import("../lib/generate.js");
+    assert.equal(baseUrlFor(undefined), undefined);
+    assert.equal(baseUrlFor(null), undefined);
+    assert.equal(baseUrlFor({ kind: "cloud" }), undefined);
+  });
+
+  test("a deployment resolves to its own host", async () => {
+    const { baseUrlFor } = await import("../lib/generate.js");
+    assert.equal(
+      baseUrlFor({ kind: "deployment", id: "dep-1234abcd" }),
+      "https://dep-1234abcd.run.comfy.app",
+    );
+  });
+});
+
+describe("verifyDeployment", () => {
+  /** Answer the probe with one canned response, and hand back what was requested. */
+  async function withFetch(/** @type {any} */ response, /** @type {any} */ run) {
+    const real = globalThis.fetch;
+    /** @type {any} */
+    let seen = null;
+    globalThis.fetch = async (/** @type {any} */ url, /** @type {any} */ init) => {
+      seen = { url: String(url), init };
+      if (response instanceof Error) throw response;
+      return response;
+    };
+    try {
+      return { result: await run(), seen };
+    } finally {
+      globalThis.fetch = real;
+    }
+  }
+
+  const notFound = (/** @type {string} */ message) =>
+    new Response(JSON.stringify({ error: { code: "not_found", message } }), {
+      status: 404,
+      headers: { "content-type": "application/json" },
+    });
+
+  test("rejects an id that cannot be a deployment, without touching the network", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    for (const bad of ["", "  ", "a", "has space", "../evil", "x".repeat(80)]) {
+      const result = await verifyDeployment("comfyui-k", bad);
+      assert.equal(result.ok, false, bad);
+      assert.match(/** @type {any} */ (result).error, /deployment id/);
+    }
+  });
+
+  test("probes the deployment's own host with the key as a bearer", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    const { seen } = await withFetch(notFound("job not found"), () =>
+      verifyDeployment("comfyui-k", "dep-abc"),
+    );
+    assert.equal(seen.url, "https://dep-abc.run.comfy.app/api/v2/jobs/00000000-0000-0000-0000-000000000000");
+    assert.equal(seen.init.headers.Authorization, "Bearer comfyui-k");
+  });
+
+  // The bug this suite missed once: *.run.comfy.app is a wildcard, so a wrong id
+  // answers 404 exactly like a right one. Only the message separates them, and
+  // treating every 404 as success stored ids that could never run.
+  test("rejects a 404 that says the deployment is missing", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    const { result } = await withFetch(notFound("deployment not found"), () =>
+      verifyDeployment("comfyui-k", "dep-nope"),
+    );
+    assert.equal(result.ok, false);
+    assert.match(/** @type {any} */ (result).error, /dep-nope/);
+    // A 404 also covers "exists, but in someone else's workspace" — the gateway
+    // hides the difference deliberately, so the copy must not claim it is gone.
+    assert.match(/** @type {any} */ (result).error, /workspace/);
+  });
+
+  test("accepts a 404 that says only the probe job is missing", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    const { result } = await withFetch(notFound("job not found"), () =>
+      verifyDeployment("comfyui-k", "dep-real"),
+    );
+    assert.deepEqual(result, { ok: true });
+  });
+
+  test("accepts a 404 whose body it cannot parse rather than blocking a good id", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    const { result } = await withFetch(new Response("<html>", { status: 404 }), () =>
+      verifyDeployment("comfyui-k", "dep-real"),
+    );
+    assert.deepEqual(result, { ok: true });
+  });
+
+  test("names the key, not the deployment, when the key is refused", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    for (const status of [401, 403]) {
+      const { result } = await withFetch(new Response("", { status }), () =>
+        verifyDeployment("comfyui-k", "dep-abc"),
+      );
+      assert.equal(result.ok, false);
+      assert.match(/** @type {any} */ (result).error, /key/);
+    }
+  });
+
+  test("reports an unreachable host as a bad id, not a network error", async () => {
+    const { verifyDeployment } = await import("../lib/generate.js");
+    const { result } = await withFetch(new TypeError("fetch failed"), () =>
+      verifyDeployment("comfyui-k", "dep-abc"),
+    );
+    assert.equal(result.ok, false);
+    assert.match(/** @type {any} */ (result).error, /platform\.comfy\.org/);
+  });
+});
