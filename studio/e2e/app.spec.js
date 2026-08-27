@@ -5,23 +5,43 @@ import { join } from "node:path";
 
 import { startApp } from "../app-index.js";
 
-/** @type {{url: string, close: () => Promise<void>}} */ let app;
+/**
+ * Two instances, because the two things under test need opposite states.
+ *
+ * The gate tests need a server with NO key, so the connect screen renders. The
+ * flow tests need one that is already connected, and getting there through the
+ * UI would mean verifying a key against Comfy — a browser suite that needs
+ * credentials and network is a suite that stops being run. A key supplied at
+ * startup is taken on trust (that is what --api-key and .env do), so the app is
+ * connected without a single request leaving the machine.
+ *
+ * Nothing here generates, so the fake key is never exercised.
+ */
+/** @type {any} */ let gateApp;
+/** @type {any} */ let app;
+/** @type {string} */ let gateRoot;
 /** @type {string} */ let root;
 
+const GATE_URL = "http://127.0.0.1:4405";
+const APP_URL = "http://127.0.0.1:4406";
+
 test.beforeAll(async () => {
+  gateRoot = await mkdtemp(join(tmpdir(), "cd-gate-"));
   root = await mkdtemp(join(tmpdir(), "cd-e2e-"));
-  // No key: every test here is offline. Nothing may reach Comfy or spend credits.
-  app = await startApp({ root, port: 4405, strictPort: true });
+  gateApp = await startApp({ root: gateRoot, port: 4405, strictPort: true });
+  app = await startApp({ root, port: 4406, strictPort: true, apiKey: "comfyui-offline-test-key" });
 });
 
 test.afterAll(async () => {
+  await gateApp?.close();
   await app?.close();
+  await rm(gateRoot, { recursive: true, force: true });
   await rm(root, { recursive: true, force: true });
 });
 
-test.use({ baseURL: "http://127.0.0.1:4405" });
-
 test.describe("attribution", () => {
+  test.use({ baseURL: GATE_URL });
+
   // The whole point of the badge and the footer is that someone can tell at a
   // glance this is not a Comfy product. Both have to survive every refactor, on
   // every screen, which is why they are asserted rather than trusted.
@@ -55,6 +75,8 @@ test.describe("attribution", () => {
 });
 
 test.describe("self-service", () => {
+  test.use({ baseURL: GATE_URL });
+
   test("a bad key is refused with a reason, not a generic failure", async ({ page }) => {
     await page.goto("/");
     await page.fill("#key", "not-a-comfy-key");
@@ -67,5 +89,88 @@ test.describe("self-service", () => {
     await expect(page.locator("button[type=submit]")).toBeDisabled();
     await page.fill("#key", "comfyui-something");
     await expect(page.locator("button[type=submit]")).toBeEnabled();
+  });
+});
+
+test.describe("the room flow", () => {
+  test.use({ baseURL: APP_URL });
+
+  /** A project with one room, built through the API the way the UI does. */
+  async function seed(/** @type {any} */ request) {
+    const created = await request.post("/api/projects", { data: { name: "Flow" } });
+    const { project } = await created.json();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    await request.post(`/api/projects/${project.id}/rooms`, {
+      multipart: {
+        photo: { name: "living.png", mimeType: "image/png", buffer: png },
+        roomId: "living",
+        name: "Living Room",
+        roomType: "living room",
+      },
+    });
+    return project.id;
+  }
+
+  test("the room reads as numbered steps, with later ones visible but dimmed", async ({ page, request }) => {
+    const id = await seed(request);
+    await page.goto(`/#/project/${id}/room/living`);
+    await expect(page.locator(".step")).toHaveCount(3);
+    await expect(page.locator(".step").nth(0)).toContainText("Tell it about this room");
+    await expect(page.locator(".step").nth(1)).toContainText("Pick some directions");
+    // Seeing the step you have not reached is how you learn the shape of this.
+    await expect(page.locator(".step").nth(2)).toHaveClass(/is-muted/);
+  });
+
+  // The bug this replaced: room context lived behind a "Room settings" link with
+  // its own Save button and a sibling labelled "Done" that discarded your edits.
+  test("room context saves itself, with no save button to miss", async ({ page, request }) => {
+    const id = await seed(request);
+    await page.goto(`/#/project/${id}/room/living`);
+
+    await expect(page.getByRole("button", { name: /Save/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Done$/ })).toHaveCount(0);
+
+    const keep = page.locator('.auto-field:has-text("Anything staying?") input');
+    await keep.fill("the standing desk");
+    await keep.evaluate((el) => /** @type {HTMLElement} */ (el).blur());
+    await expect(page.locator(".saved-flag")).toBeVisible();
+
+    // Navigate away with no save action at all, and come back.
+    await page.reload();
+    await expect(page.locator('.auto-field:has-text("Anything staying?") input')).toHaveValue(
+      "the standing desk",
+    );
+  });
+
+  test("the open room is in the URL, so reload and Back both work", async ({ page, request }) => {
+    const id = await seed(request);
+    await page.goto(`/#/project/${id}`);
+    await page.click(".room-list button");
+    await expect(page).toHaveURL(/\/room\/living$/);
+    await expect(page.locator(".crumb-current")).toHaveText("Living Room");
+
+    await page.goBack();
+    await expect(page.locator(".room-list")).toBeVisible();
+    await page.goForward();
+    await expect(page.locator(".crumb-current")).toHaveText("Living Room");
+  });
+
+  test("says which room you are on, and what each room still needs", async ({ page, request }) => {
+    const id = await seed(request);
+    await page.goto(`/#/project/${id}`);
+    await expect(page.locator(".room-list")).toContainText("not started");
+    await page.click(".room-list button");
+    await expect(page.locator(".crumb-count")).toHaveText("Room 1 of 1");
+  });
+
+  test("states the cost before the button that spends it", async ({ page, request }) => {
+    const id = await seed(request);
+    await page.goto(`/#/project/${id}/room/living`);
+    await expect(page.locator(".cost-note")).toContainText("runs on your Comfy credits");
+    await page.click('.chip:has-text("Japandi")');
+    await expect(page.locator(".cost-note")).toContainText("One design");
   });
 });

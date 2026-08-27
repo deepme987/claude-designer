@@ -67,7 +67,12 @@ function App() {
         </div>
       </header>
       ${route.projectId
-        ? html`<${ProjectScreen} key=${route.projectId} projectId=${route.projectId} directions=${session.directions} />`
+        ? html`<${ProjectScreen}
+            key=${route.projectId}
+            projectId=${route.projectId}
+            roomId=${route.roomId}
+            directions=${session.directions}
+          />`
         : html`<${Projects} />`}
     </div>
   `;
@@ -114,8 +119,17 @@ export function useProject(projectId) {
 }
 
 function readHash() {
-  const match = /^#\/project\/([^/]+)/.exec(window.location.hash);
-  return { projectId: match ? decodeURIComponent(match[1]) : null };
+  const match = /^#\/project\/([^/]+)(?:\/room\/([^/]+))?/.exec(window.location.hash);
+  if (!match) return { projectId: null, roomId: null };
+  const decode = (/** @type {string|undefined} */ v) => {
+    if (v === undefined) return null;
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v; // an id an LLM or a filename produced may not be valid escaping
+    }
+  };
+  return { projectId: decode(match[1]), roomId: decode(match[2]) };
 }
 
 const root = document.getElementById("root");

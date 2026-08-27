@@ -12,10 +12,17 @@ import { DisclaimerFooter } from "../chrome.js";
 import { useProject } from "../designer.js";
 import { RoomScreen } from "./room.js";
 
-/** @param {{projectId: string, directions: any[]}} props */
-export function ProjectScreen({ projectId, directions }) {
+/** @param {{projectId: string, roomId: string|null, directions: any[]}} props */
+export function ProjectScreen({ projectId, roomId, directions }) {
   const { project, error, refresh, setProject } = useProject(projectId);
-  const [openRoom, setOpenRoom] = useState(/** @type {string|null} */ (null));
+
+  /** Navigating writes the URL; the URL is what decides what renders. */
+  const openRoom = (/** @type {string|null} */ id) => {
+    window.location.hash = id
+      ? `#/project/${encodeURIComponent(projectId)}/room/${encodeURIComponent(id)}`
+      : `#/project/${encodeURIComponent(projectId)}`;
+    window.scrollTo({ top: 0 });
+  };
   const [uploadError, setUploadError] = useState(/** @type {string|null} */ (null));
   const [uploading, setUploading] = useState(false);
 
@@ -46,15 +53,19 @@ export function ProjectScreen({ projectId, directions }) {
     }
   }
 
-  const room = project.rooms.find((/** @type {any} */ r) => r.id === openRoom);
+  const roomIndex = project.rooms.findIndex((/** @type {any} */ r) => r.id === roomId);
+  const room = roomIndex >= 0 ? project.rooms[roomIndex] : null;
   if (room) {
     return html`<${RoomScreen}
+      key=${room.id}
       project=${project}
       room=${room}
       directions=${directions}
-      onBack=${() => setOpenRoom(null)}
+      roomIndex=${roomIndex}
+      roomCount=${project.rooms.length}
+      onBack=${() => openRoom(null)}
       onChanged=${setProject}
-      refresh=${refresh}
+      onOpenRoom=${openRoom}
     />`;
   }
 
@@ -98,19 +109,29 @@ export function ProjectScreen({ projectId, directions }) {
           const done = project.options.filter(
             (/** @type {any} */ o) => o.roomId === r.id && o.status === "completed",
           ).length;
+          const running = project.options.filter(
+            (/** @type {any} */ o) => o.roomId === r.id && o.status === "generating",
+          ).length;
           const favorites = project.options.filter(
             (/** @type {any} */ o) => o.roomId === r.id && project.reactions[o.id]?.verdict === "favorite",
           ).length;
+          // Say where the room stands in the words of the next thing to do, not
+          // as a count someone has to interpret.
+          const status = running
+            ? `${running} rendering…`
+            : favorites
+              ? `★ ${favorites} kept`
+              : done
+                ? `${done} to look through`
+                : "not started";
           return html`<li key=${r.id}>
-            <button onClick=${() => setOpenRoom(r.id)}>
+            <button onClick=${() => openRoom(r.id)}>
               <img src=${fileUrl(project.id, r.photo)} alt="" loading="lazy" />
               <div>
                 <strong>${r.name}</strong>
-                <span class="card-meta">
-                  ${done === 0 ? "no designs yet" : `${done} ${done === 1 ? "design" : "designs"}`}
-                  ${favorites > 0 ? ` · ★ ${favorites}` : ""}
-                </span>
+                <span class="card-meta">${status}</span>
               </div>
+              <span class="row-go" aria-hidden="true">→</span>
             </button>
           </li>`;
         })}

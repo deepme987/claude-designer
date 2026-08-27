@@ -171,3 +171,59 @@ main.wide { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; wid
 .guide ol { margin: 0.2rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.15rem; }
 
 .step-hint { font-size: 0.8rem; color: var(--ink-3); margin: 0.3rem 0 0; }
+
+/* ---- steps ---------------------------------------------------------------- */
+
+.room-page { padding-top: 1rem; }
+
+.crumbs { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+.crumb-sep { color: var(--ink-3); }
+.crumb-current { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: -0.02em; }
+.crumb-count { margin-left: auto; font-size: 0.75rem; color: var(--ink-3); }
+
+.steps { display: grid; gap: 1rem; min-width: 0; }
+
+.step {
+  border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surface); padding: 1rem 1.1rem;
+}
+.step > h2 {
+  display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.6rem;
+  font-family: var(--serif); font-size: 1.05rem; font-weight: 600;
+}
+.step-n {
+  display: grid; place-items: center; width: 22px; height: 22px; flex: none;
+  border-radius: 50%; background: var(--surface-2); color: var(--ink-2);
+  font-family: var(--sans); font-size: 0.72rem; font-weight: 700;
+}
+.step.is-done .step-n { background: var(--accent); color: #fff; }
+/* Dimmed rather than hidden: seeing the step that has not happened yet is how
+   you know what the shape of this is before you have done any of it. */
+.step.is-muted { opacity: 0.55; }
+.step-body { display: grid; gap: 0.6rem; }
+
+.auto-field { display: grid; gap: 0.25rem; }
+.auto-label {
+  display: flex; align-items: center; gap: 0.5rem;
+  font-size: 0.78rem; font-weight: 600; color: var(--ink-2);
+}
+.auto-field input {
+  padding: 0.45rem 0.6rem; font: inherit; font-size: 0.86rem;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface);
+}
+.saved-flag {
+  font-size: 0.66rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--accent);
+}
+
+.row-actions { display: flex; align-items: center; gap: 0.8rem; }
+.refine { display: grid; gap: 0.6rem; }
+
+.done-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  padding: 0.9rem 1.1rem; border-radius: var(--r);
+  background: var(--accent-soft); border: 1px solid #cfe0d0;
+}
+
+.row-go { margin-left: auto; color: var(--ink-3); font-size: 1.1rem; }
+.room-list button { align-items: center; }
