@@ -49,8 +49,10 @@ export function Projects() {
     <main class="narrow">
       <div class="page-head">
         <div>
-          <h1>Your projects</h1>
-          <p class="step-hint">One project per home or space. Add a photo for each room inside it.</p>
+          <h1>${projects && projects.length === 0 ? "Start your first project" : "Your projects"}</h1>
+          <p class="step-hint">
+            A project is one home or space. Rooms live inside it, one photo each.
+          </p>
         </div>
       </div>
 
@@ -69,9 +71,13 @@ export function Projects() {
       ${projects === null
         ? html`<p class="card-meta">Loading…</p>`
         : projects.length === 0
-          ? html`<div class="empty">
-              <h2>Nothing here yet</h2>
-              <p>Name a project above, then add photos of the rooms you want redesigned.</p>
+          ? html`<div class="guide">
+              <strong>What happens next</strong>
+              <ol>
+                <li>Name the place above — “The Fillmore”, “Mum's flat”, anything.</li>
+                <li>Add a photo of each room you want to redesign.</li>
+                <li>Open a room and generate. The first four take about a minute.</li>
+              </ol>
             </div>`
           : html`<ul class="project-list">
               ${projects.map(

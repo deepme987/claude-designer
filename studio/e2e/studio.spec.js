@@ -26,6 +26,23 @@ test.beforeEach(async () => {
   await rm(join(FIXTURE_DIR, "reactions.json"), { force: true });
 });
 
+/**
+ * Wait until the lightbox is not just painted but listening.
+ *
+ * The dialog registers its key handler and takes focus in one effect, so focus
+ * landing is the observable proof the handler is live. Asserting visibility
+ * alone leaves a one-frame window where a keypress is swallowed — which shows up
+ * as an intermittent failure that looks like a product bug and is not.
+ *
+ * @param {import("@playwright/test").Page} page
+ */
+async function lightboxReady(page) {
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.classList.contains("lb-backdrop") ?? false))
+    .toBe(true);
+}
+
 test.describe("the review surface", () => {
   test("renders rooms, options and the room's prose", async ({ page }) => {
     await page.goto("/");
@@ -138,7 +155,7 @@ test.describe("reactions", () => {
     // Opening from a filtered grid must still navigate the room's real sequence:
     // lr-002 is second, so "previous" goes to lr-001, not out of bounds.
     await page.locator('.card[data-id="lr-002"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await expect(page.locator(".lb-pos")).toHaveText("2 of 4");
   });
 });
@@ -147,7 +164,7 @@ test.describe("the lightbox", () => {
   test("opens, navigates with the keyboard, and closes on Escape", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await expect(page.locator(".lb-pos")).toHaveText("1 of 4");
 
     await page.keyboard.press("ArrowRight");
@@ -164,7 +181,7 @@ test.describe("the lightbox", () => {
   test("survives arrow presses faster than it can re-render", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
 
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowLeft");
@@ -181,7 +198,7 @@ test.describe("the lightbox", () => {
   test("stepping forward from the reference photo lands on the first option", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /Open the reference photo/ }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await expect(page.locator(".lb-pos")).toHaveText("reference");
     await page.keyboard.press("ArrowRight");
     await expect(page.locator(".lb-pos")).toHaveText("1 of 4");
@@ -191,7 +208,7 @@ test.describe("the lightbox", () => {
     await page.goto("/");
     const trigger = page.locator('.card[data-id="lr-001"] .card-img');
     await trigger.click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
   });
@@ -199,7 +216,7 @@ test.describe("the lightbox", () => {
   test("keeps Tab inside the dialog", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
     const insideDialog = await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
     expect(insideDialog).toBe(true);
@@ -208,7 +225,7 @@ test.describe("the lightbox", () => {
   test("compares against the reference, and offers no compare where there is no reference", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await page.keyboard.press("c");
     await expect(page.locator(".compare")).toBeVisible();
     await expect(page.getByRole("slider", { name: "Reveal the redesign" })).toBeVisible();
@@ -216,14 +233,14 @@ test.describe("the lightbox", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: /Bedroom/ }).click();
     await page.locator('.card[data-id="bd-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await expect(page.getByRole("button", { name: /Compare/ })).toHaveCount(0);
   });
 
   test("the compare slider is operable by keyboard", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await page.getByRole("button", { name: /Compare/ }).click();
     const handle = page.getByRole("slider", { name: "Reveal the redesign" });
     await handle.focus();
@@ -237,7 +254,7 @@ test.describe("the lightbox", () => {
   test("favorites from the lightbox with the keyboard", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
     await page.keyboard.press("f");
     await expect(page.locator(".lb-btn[data-verdict='favorite']")).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
@@ -377,7 +394,7 @@ test.describe("reactions under real interaction", () => {
   test("the viewer closes rather than retargeting when its room changes", async ({ page }) => {
     await page.goto("/");
     await page.locator('.card[data-id="lr-001"] .card-img').click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await lightboxReady(page);
 
     await editData((data) => {
       data.rooms[0].id = "living-room-renamed";

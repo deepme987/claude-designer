@@ -227,3 +227,51 @@ main.wide { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; wid
 
 .row-go { margin-left: auto; color: var(--ink-3); font-size: 1.1rem; }
 .room-list button { align-items: center; }
+
+/* ---- the gate ------------------------------------------------------------- */
+
+.gate { min-height: 100vh; display: flex; flex-direction: column; padding: 2.5rem 1.25rem 0; }
+.gate-inner { width: 100%; max-width: 620px; margin: 0 auto; flex: 1; }
+.gate-hero { margin-bottom: 1.75rem; }
+
+.how { list-style: none; margin: 0 0 1.5rem; padding: 0; display: grid; gap: 0.75rem; }
+.how li {
+  display: grid; grid-template-columns: 24px 1fr; gap: 0.15rem 0.7rem; align-items: start;
+}
+.how-n {
+  grid-row: span 2; display: grid; place-items: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--ink); color: #fff;
+  font-size: 0.72rem; font-weight: 700;
+}
+.how strong { font-size: 0.92rem; }
+.how span:not(.how-n) { font-size: 0.84rem; color: var(--ink-2); }
+
+.gate-directions { margin-bottom: 1.75rem; }
+.gate-directions .card-meta { margin: 0 0 0.4rem; }
+.chip.is-static { cursor: default; }
+
+.gate-connect {
+  border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surface); padding: 1.15rem 1.25rem;
+}
+.gate-connect h2 { font-family: var(--serif); font-size: 1.15rem; margin: 0 0 0.35rem; }
+
+.key-steps {
+  margin: 0.75rem 0 0.9rem; padding-left: 1.15rem;
+  display: grid; gap: 0.25rem; font-size: 0.86rem; color: var(--ink-2);
+}
+.key-steps code {
+  font-family: var(--mono); font-size: 0.85em; background: var(--surface-2);
+  padding: 0.05rem 0.3rem; border-radius: 4px; white-space: nowrap;
+}
+
+.key-row { display: flex; gap: 0.6rem; }
+.key-row input {
+  flex: 1; min-width: 0; padding: 0.55rem 0.7rem; font: inherit; font-size: 0.9rem;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface);
+}
+
+.aside-note {
+  margin: 0.5rem 0 0; padding: 0.6rem 0.75rem; border-radius: var(--r-sm);
+  background: var(--surface-2); font-size: 0.8rem; color: var(--ink-2); line-height: 1.55;
+}

@@ -43,7 +43,10 @@ function App() {
   if (!session) return html`<p class="boot">Loading…</p>`;
 
   if (!session.connected) {
-    return html`<${Connect} onConnected=${(/** @type {any} */ s) => setSession({ ...session, ...s })} />`;
+    return html`<${Connect}
+      directions=${session.directions}
+      onConnected=${(/** @type {any} */ s) => setSession({ ...session, ...s })}
+    />`;
   }
 
   return html`
