@@ -1,22 +1,69 @@
 # Claude Designer
 
-AI-powered interior design system using Claude Code + ComfyUI Cloud.
+Photograph a room. Get it redesigned eight different ways, on your own Comfy
+account. Keep what works, refine it, move to the next room.
 
-Take photos of your space. Claude does the rest — asks the right questions, generates dozens of design options, drives the conversation through iterations, and delivers a cinematic portfolio you can share.
+```bash
+npm install
+npm start          # http://127.0.0.1:4400
+```
 
-## What You Get
+Connect a Comfy API key, name a project, drag in photos. That's the whole setup.
 
-- **Dozens of design explorations** across all your rooms, generated in parallel
-- **A local review app** (`designer studio`) — browse every option, compare it
-  against the room's real photo, favourite, pass, and leave notes. It updates
-  live while Claude is still generating.
-- **A portfolio page** built from your data rather than hand-written per project
-- **A shopping guide** with palettes and prioritized lists
+## How it works
+
+```
+your photo  →  eight design directions, composed against THAT room
+            →  each rendered on Comfy Cloud, landing as they finish
+            →  keep / pass / note
+            →  refine a favourite: "swap the rug for jute"  →  same room, one change
+```
+
+Every prompt carries the room's own constraints — same walls, windows, floor,
+built-ins, camera angle — plus anything you said stays ("the standing desk") and
+anything you never want to see ("leather"). A redesign that invents a different
+room is worthless, so those rules are not optional and not per-prompt.
+
+Refining starts from the design you picked rather than from your photo, which is
+what keeps everything you already approved.
+
+### Your key stays on the server
+
+The browser never sees a Comfy key and never talks to Comfy. The SDK runs
+server-side. The key is held in memory, never written to disk by the app, and
+never sent back to the browser — put it in `.env` if you want it to survive a
+restart.
+
+The server binds to 127.0.0.1 and refuses any request whose `Host` header says
+otherwise, because binding alone does not stop a web page from pointing a
+hostname it controls at your loopback address.
+
+### Where things live
+
+Projects go in `~/.claude-designer/projects/<project>/`, one `project.json` plus
+the photos you uploaded and the designs that came back. Nothing else touches
+those files, so there is no format to learn and nothing to keep in sync.
+
+## The CLI
+
+The app is the product; the CLI is what it grew out of, and it is still there for
+driving a design session from Claude Code — batch generation, video, audio, and a
+read-only review surface over a project directory.
+
+```bash
+designer app          # the product
+designer studio       # review a CLI-created project directory
+designer --help       # everything else
+```
 
 ## Requirements
 
-- [Claude Code](https://claude.ai/code) (CLI or desktop app)
-- Node.js 22+ and a [Comfy Cloud](https://cloud.comfy.org) API key
+
+- Node.js 22+
+- A [Comfy Cloud](https://cloud.comfy.org) account with an active subscription —
+  without one, Comfy answers `402 Subscription required to queue workflows` and
+  nothing can render
+- [Claude Code](https://claude.ai/code), only for the CLI workflow
 - Photos of your current space (phone photos work great)
 
 Optional: the ComfyUI Cloud MCP server, for node/template discovery during a

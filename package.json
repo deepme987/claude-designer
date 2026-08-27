@@ -2,7 +2,7 @@
   "name": "claude-designer",
   "version": "0.1.0",
   "private": true,
-  "description": "Codified Comfy Cloud integration for the Claude Designer interior design system.",
+  "description": "Redesign your rooms from a photo, on your own Comfy account.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -12,6 +12,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "node src/cli.js app",
+    "app": "node src/cli.js app",
     "studio": "node src/cli.js studio",
     "test": "node --test \"studio/test/**/*.test.js\"",
     "test:e2e": "playwright test",

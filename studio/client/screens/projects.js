@@ -17,6 +17,19 @@ export function Projects() {
       .catch((err) => setError(err.message));
   }, []);
 
+  async function remove(/** @type {any} */ project) {
+    // Deleting removes generated images from disk and cannot be undone, so it
+    // asks — but only once, and with the name in the question so it is obvious
+    // which project is about to go.
+    if (!window.confirm(`Delete “${project.name}” and everything in it? This cannot be undone.`)) return;
+    try {
+      await api.deleteProject(project.id);
+      setProjects((current) => (current ?? []).filter((p) => p.id !== project.id));
+    } catch (err) {
+      setError(/** @type {Error} */ (err).message);
+    }
+  }
+
   async function create(/** @type {Event} */ event) {
     event.preventDefault();
     if (!name.trim()) return;
@@ -71,6 +84,14 @@ export function Projects() {
                       </span>
                     </div>
                   </a>
+                  <button
+                    class="row-delete"
+                    aria-label=${`Delete ${p.name}`}
+                    title=${`Delete ${p.name}`}
+                    onClick=${() => remove(p)}
+                  >
+                    ×
+                  </button>
                 </li>`,
               )}
             </ul>`}
