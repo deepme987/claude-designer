@@ -102,8 +102,6 @@ export function ProjectScreen({ projectId, roomId, directions }) {
       </label>
       ${uploadError && html`<p class="error">${uploadError}</p>`}
 
-      <${TargetPicker} project=${project} onChanged=${setProject} />
-
       ${project.rooms.length > 0 &&
       html`<p class="step-hint">Open a room to generate designs for it.</p>
       <ul class="room-list">
@@ -138,6 +136,7 @@ export function ProjectScreen({ projectId, roomId, directions }) {
           </li>`;
         })}
       </ul>`}
+      <${TargetPicker} project=${project} onChanged=${setProject} />
       <${DisclaimerFooter} />
     </main>
   `;
@@ -215,7 +214,7 @@ function TargetPicker({ project, onChanged }) {
           Find the id on${" "}
           <a href="https://platform.comfy.org/profile/deployments" target="_blank" rel="noreferrer">
             platform.comfy.org → Deployments
-          </a>. Designs run there instead, and
+          </a>. Designs run there instead, and${" "}
           <strong>the deployment's owner pays</strong> — not whoever is using this app.
         </p>
         ${target.kind === "deployment" &&

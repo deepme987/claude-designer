@@ -184,6 +184,26 @@ test.describe("the room flow", () => {
 
       await page.click(".target button");
       await expect(page.locator(".target-form")).toContainText("the deployment's owner pays");
+      // htm collapses the newline between text and a tag, which has run words
+      // together here before.
+      await expect(page.locator(".target-form")).toContainText("and the deployment's owner pays");
+    });
+
+    // It is a setting, not a step: it must not sit between the upload box and
+    // the rooms, ahead of what someone came to the page to do.
+    test("sits after the rooms, not in front of them", async ({ page, request }) => {
+      const id = await seed(request);
+      await page.goto(`/#/project/${id}`);
+      await expect(page.locator(".room-list")).toBeVisible();
+      await expect(page.locator(".target")).toBeVisible();
+      const order = await page.evaluate(() => {
+        const rooms = document.querySelector(".room-list");
+        const target = document.querySelector(".target");
+        return rooms && target
+          ? rooms.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING
+          : -1;
+      });
+      expect(order).toBeGreaterThan(0);
     });
 
     test("takes the id from the Enter key, not just the button", async ({ page, request }) => {
